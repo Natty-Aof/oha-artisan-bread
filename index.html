@@ -656,21 +656,38 @@ const SSO_DEF={rate:5,cap:875};
 function ssoCfg(){return {...SSO_DEF,...(PR()._sso||{})}}
 function slipOf(mo,uid){const S2=PR()._slips||{};return (S2[mo]||{})[uid]||{}}
 function setSlip(mo,uid,o){const P=S.payroll=S.payroll||{};P._slips=P._slips||{};P._slips[mo]=P._slips[mo]||{};P._slips[mo][uid]={...(P._slips[mo][uid]||{}),...o}}
-function payCalc(mo,uid){const p=PR()[uid];if(!p||!(+p.rate))return null;const sl=slipOf(mo,uid),sso=ssoCfg();
+const r2=n=>Math.round(n*100)/100,floorHalf=h=>Math.floor(h*2+1e-9)/2;
+/* รายวันของงวด: ชั่วโมงที่จ่ายจริง (พาร์ทไทม์/รายชั่วโมง) หรือวันที่มี OT (รายเดือน/รายวัน) */
+function payDays(mo,uid){const p=PR()[uid]||{},sl=slipOf(mo,uid),man={};(sl.days||[]).forEach(d=>{if(d.date&&d.date.startsWith(mo))man[d.date]=d});
+  const att={};S.attendance.filter(a=>a.uid===uid&&a.date.startsWith(mo)).forEach(a=>att[a.date]=a);
+  const dates=[...new Set([...Object.keys(att),...Object.keys(man)])].sort(),sh=+p.shiftH||2,R=+p.rate||0;
+  return dates.map(d=>{const a=att[d],m=man[d],row={date:d,a,in:a?hm(a.in):'—',out:a&&a.out?hm(a.out):'—',note:''};
+    if(p.type==='shift'||p.type==='hourly'){
+      if(m){row.hrs=+m.hrs||0;row.sh=row.hrs;row.extra=0;row.note=(m.note?m.note+' · ':'')+'เจ้าของกำหนดชั่วโมงเอง';row.man=1}
+      else if(!a.out){row.hrs=p.type==='shift'?sh:0;row.sh=row.hrs;row.extra=0;row.note=p.type==='shift'?'ไม่ได้กดออก — คิดตามกะ':'ไม่ได้กดออก — ยังไม่คิด'}
+      else{const stay=Math.max(0,(new Date(a.out)-new Date(a.in))/36e5);
+        if(p.type==='shift'){row.sh=sh;row.extra=stay>sh?floorHalf(stay-sh):0;row.hrs=sh+row.extra;if(row.extra)row.note='อยู่เกินกะ '+hmm(stay-sh)+' ชม.'}
+        else{row.hrs=r2(netHours(a));row.sh=row.hrs;row.extra=0}}
+      row.reg=Math.min(8,row.hrs);row.ot=Math.max(0,row.hrs-8);row.amt=r2(row.reg*R+row.ot*R*(+p.otx||1.5))}
+    else{const oh=S.ot.filter(o=>o.uid===uid&&o.status==='approved'&&o.date===d).reduce((t,o)=>t+ +o.hours,0);row.ot=oh;row.hrs=a&&a.out?r2(netHours(a)):0}
+    return row})}
+function payCalc(mo,uid){const p=PR()[uid];if(!p||!(+p.rate))return null;const sl=slipOf(mo,uid),sso=ssoCfg(),days=payDays(mo,uid);
   const att=S.attendance.filter(a=>a.uid===uid&&a.date.startsWith(mo)),hrs=att.reduce((t,a)=>t+netHours(a),0);
   const hourly=p.type==='monthly'?p.rate/30/8:p.type==='daily'?p.rate/8:+p.rate;
   const dim=new Date(+mo.slice(0,4),+mo.slice(5,7),0).getDate();let proDays=null;
   if(p.type==='monthly'&&p.start&&p.start.slice(0,7)===mo&&+p.start.slice(8)>1)proDays=dim-+p.start.slice(8)+1;
   if(p.type==='monthly'&&p.start&&p.start.slice(0,7)>mo)proDays=0;
-  const base=p.type==='monthly'?(proDays==null?+p.rate:Math.min(+p.rate,Math.round(p.rate/30*proDays*100)/100)):p.type==='daily'?att.length*p.rate:Math.round(hrs*p.rate*100)/100;
-  const otH=S.ot.filter(o=>o.uid===uid&&o.status==='approved'&&o.date.startsWith(mo)).reduce((t,o)=>t+ +o.hours,0),otRate=hourly*(+p.otx||1.5),otPay=Math.round(otH*otRate*100)/100;
-  const bonus=+sl.bonus||0,allow=+sl.allow||0,unpaid=+sl.unpaid||0,gross=base+otPay+bonus+allow-unpaid;
-  const ssoAmt=p.sso?Math.min(sso.cap,Math.round((base-unpaid)*sso.rate/100)):0,adv=+sl.adv||0,other=+sl.other||0,net=gross-ssoAmt-adv-other;
-  return {p,sl,days:att.length,hrs,hourly,proDays,base,otH,otRate,otPay,bonus,allow,unpaid,gross,ssoAmt,adv,other,net}}
-const TYPE_TH={monthly:'รายเดือน',daily:'รายวัน',hourly:'รายชั่วโมง'};
+  let base,otH,payH=null;const otRate=hourly*(+p.otx||1.5);
+  if(p.type==='shift'||p.type==='hourly'){payH=days.reduce((t,d)=>t+d.reg,0);otH=days.reduce((t,d)=>t+d.ot,0);base=r2(payH*p.rate)}
+  else{base=p.type==='monthly'?(proDays==null?+p.rate:Math.min(+p.rate,r2(p.rate/30*proDays))):att.length*p.rate;
+    otH=S.ot.filter(o=>o.uid===uid&&o.status==='approved'&&o.date.startsWith(mo)).reduce((t,o)=>t+ +o.hours,0)}
+  const otPay=r2(otH*otRate),bonus=+sl.bonus||0,allow=+sl.allow||0,unpaid=+sl.unpaid||0,gross=base+otPay+bonus+allow-unpaid;
+  const ssoAmt=p.sso?Math.min(sso.cap,Math.round((base-unpaid)*sso.rate/100)):0,adv=+sl.adv||0,other=+sl.other||0,net=r2(gross-ssoAmt-adv-other);
+  return {p,sl,days:p.type==='shift'||p.type==='hourly'?days.filter(d=>d.hrs>0).length:att.length,dayRows:days,payH,hrs,hourly,proDays,base,otH,otRate,otPay,bonus,allow,unpaid,gross,ssoAmt,adv,other,net}}
+const TYPE_TH={monthly:'รายเดือน',daily:'รายวัน',hourly:'รายชั่วโมง (ตามเวลาจริง)',shift:'พาร์ทไทม์ตามกะ'};
 VIEWS.payroll=()=>{const mo=ui.payMo||(ui.payMo=today().slice(0,7)),staff=S.users.filter(u=>u.role==='staff'),rows=staff.map(u=>({u,c:payCalc(mo,u.id)}));
   const has=rows.filter(r=>r.c),T=k=>has.reduce((t,r)=>t+r.c[k],0),paid=has.filter(r=>r.c.sl.paid);
-  return head('เงินเดือน','คำนวณเงินเดือน + OT + รายการเพิ่ม/หัก · ทำสลิปเงินเดือน · บันทึกการจ่าย',`<input type="month" value="${mo}" onchange="ui.payMo=this.value;rerender()" style="width:auto">`)+
+  return head('เงินเดือน','คำนวณเงินเดือน + OT + รายการเพิ่ม/หัก · ทำสลิปเงินเดือน · บันทึกการจ่าย',`<input type="month" value="${mo}" onchange="ui.payMo=this.value;rerender()" style="width:auto"><button class="btn" onclick="payerForm()">✍ ผู้จ่ายเงิน / ลายเซ็น</button><button class="btn p" onclick="printPick()">🖨 พิมพ์ใบจ่ายค่าจ้าง</button>`)+
   (!shiftsOK()?'<div class="note mb" style="background:var(--warn-l)">⚠ ต้องอัปเดตโค้ด Apps Script เป็นเวอร์ชันล่าสุดก่อน จึงจะบันทึกเงินเดือนได้</div>':'')+
   `<div class="grid g4 mb">
    <div class="card kpi"><div class="lb">ยอดจ่ายสุทธิรวม</div><div class="v" style="color:var(--terra-d)">฿${money(T('net'))}</div><div class="s">${thMonth(mo)}</div></div>
@@ -678,51 +695,106 @@ VIEWS.payroll=()=>{const mo=ui.payMo||(ui.payMo=today().slice(0,7)),staff=S.user
    <div class="card kpi"><div class="lb">ค่า OT</div><div class="v">฿${money(T('otPay'))}</div><div class="s">${num(T('otH'))} ชม. ที่อนุมัติ</div></div>
    <div class="card kpi"><div class="lb">จ่ายแล้ว</div><div class="v">${paid.length} <small>/ ${has.length} คน</small></div><div class="s">${has.length-paid.length?'ค้างจ่าย ฿'+money(has.filter(r=>!r.c.sl.paid).reduce((t,r)=>t+r.c.net,0)):'ครบแล้ว'}</div></div></div>
   <div class="card"><div class="tbl"><table><tr><th>พนักงาน</th><th class="n">เงินเดือน/ค่าแรง</th><th class="n">OT</th><th class="n">เพิ่ม</th><th class="n">หัก</th><th class="n">สุทธิ</th><th>สถานะ</th><th></th></tr>
-  ${rows.map(({u,c})=>c?`<tr><td><b>${esc(u.name)}</b><div class="muted" style="font-size:12px">${TYPE_TH[c.p.type]} ฿${money(c.p.rate)}${c.proDays!=null?' · เริ่ม '+thDate(c.p.start)+' ('+c.proDays+' วัน)':''}${c.p.type!=='monthly'?' · '+(c.p.type==='daily'?c.days+' วัน':num(c.hrs)+' ชม.'):''}</div></td>
+  ${rows.map(({u,c})=>c?`<tr><td><b>${esc(u.name)}</b><div class="muted" style="font-size:12px">${TYPE_TH[c.p.type]} ฿${money(c.p.rate)}${c.proDays!=null?' · เริ่ม '+thDate(c.p.start)+' ('+c.proDays+' วัน)':''}${c.p.type==='daily'?' · '+c.days+' วัน':c.payH!=null?' · '+num(c.payH+c.otH)+' ชม. ('+c.days+' วัน)':''}</div></td>
     <td class="n">${money(c.base)}</td><td class="n">${c.otH?money(c.otPay)+'<div class="muted" style="font-size:12px">'+num(c.otH)+' ชม.</div>':'—'}</td>
     <td class="n">${c.bonus+c.allow?money(c.bonus+c.allow):'—'}</td><td class="n">${c.unpaid+c.ssoAmt+c.adv+c.other?money(c.unpaid+c.ssoAmt+c.adv+c.other):'—'}</td>
     <td class="n"><b>${money(c.net)}</b></td><td>${c.sl.paid?`<span class="pill good">จ่ายแล้ว ${c.sl.paidAt?thDate(c.sl.paidAt):''}</span>`:'<span class="pill warn">ยังไม่จ่าย</span>'}</td>
-    <td class="n" style="white-space:nowrap"><button class="btn sm" onclick="payForm('${u.id}')">แก้ไข</button> <button class="btn sm g" onclick="paySlip('${u.id}')">🧾 สลิป</button></td></tr>`
+    <td class="n" style="white-space:nowrap"><button class="btn sm" onclick="payForm('${u.id}')">แก้ไข</button> <button class="btn sm g" onclick="payPrint(['${u.id}'],'full')">🖨 ใบจ่าย</button></td></tr>`
    :`<tr><td><b>${esc(u.name)}</b></td><td colspan="6" class="muted">ยังไม่ได้ตั้งเงินเดือน</td><td class="n"><button class="btn sm" onclick="payForm('${u.id}')">ตั้งเงินเดือน</button></td></tr>`).join('')}
-  </table></div><div class="hint" style="margin-top:10px">ค่า OT = ชั่วโมง OT ที่อนุมัติแล้ว × ค่าจ้างต่อชั่วโมง × อัตรา OT (รายเดือนคิดชั่วโมงละ เงินเดือน ÷ 30 ÷ 8) · ยังไม่ได้อนุมัติ OT? ไปที่เมนู “คำนวณ OT” แล้วกด “บันทึกเป็น OT อนุมัติ” · ประกันสังคมหัก ${ssoCfg().rate}% สูงสุด ฿${money(ssoCfg().cap)} <a href="javascript:void 0" onclick="ssoForm()">แก้</a></div></div>`};
+  </table></div><div class="hint" style="margin-top:10px">รายเดือน: ค่า OT = ชม. OT ที่อนุมัติแล้ว × (เงินเดือน ÷ 30 ÷ 8) × อัตรา OT · พาร์ทไทม์ตามกะ: จ่ายตามกะทุกวันที่มา + เวลาเกินกะปัดลงทุก 30 นาที (วันไหนเกิน 8 ชม. ส่วนเกินคิด OT) · ประกันสังคมหัก ${ssoCfg().rate}% สูงสุด ฿${money(ssoCfg().cap)} <a href="javascript:void 0" onclick="ssoForm()">แก้</a></div></div>`};
 function payForm(uid){const mo=ui.payMo,u=U(uid),p=PR()[uid]||{},sl=slipOf(mo,uid);
   const f=(id,l,v,h)=>`<label class="f"><span>${l}</span><input type="number" min="0" step="any" id="${id}" value="${v||''}" placeholder="0">${h?`<small class="hint">${h}</small>`:''}</label>`;
   modal(`<h2>เงินเดือน ${esc(u.name)} — ${thMonth(mo)}</h2>
    <h3 style="margin:4px 0 8px">ค่าจ้าง (ใช้ทุกเดือน)</h3><div class="grid g3">
     <label class="f"><span>รูปแบบ</span><select id="pyT">${Object.entries(TYPE_TH).map(([k,n])=>`<option value="${k}" ${(p.type||'monthly')===k?'selected':''}>${n}</option>`).join('')}</select></label>
-    ${f('pyR','อัตรา (บาท)',p.rate)}${f('pyO','OT (เท่า)',p.otx||1.5)}</div>
+    ${f('pyR','อัตรา (บาท) — รายเดือน: ต่อเดือน · พาร์ทไทม์/รายชั่วโมง: ต่อชั่วโมง',p.rate)}${f('pyO','OT (เท่า)',p.otx||1.5)}</div>
+   <div id="pyShW">${f('pyH','ชั่วโมงตามกะ / วัน (พาร์ทไทม์)',p.shiftH||2,'เช่น กะ 17:00–19:00 = 2 ชม.')}</div>
    <label class="f"><span>วันเริ่มงาน</span><input type="date" id="pyD" value="${p.start||''}"><small class="hint">เดือนแรกคิดเงินเดือนตามวันที่ทำงานจริง = เงินเดือน ÷ 30 × จำนวนวันตั้งแต่วันเริ่มงานถึงสิ้นเดือน</small></label>
    <label class="row" style="gap:8px;margin:2px 0 12px;font-size:14px;cursor:pointer"><input type="checkbox" id="pyS" style="width:auto" ${p.sso?'checked':''}> หักประกันสังคม (${ssoCfg().rate}% สูงสุด ฿${money(ssoCfg().cap)})</label>
    <h3 style="margin:4px 0 8px">รายการเพิ่ม / หัก เฉพาะเดือนนี้</h3><div class="grid g2">
     ${f('pyB','โบนัส / ค่าคอม',sl.bonus)}${f('pyA','เบี้ยขยัน / ค่าอื่นๆ',sl.allow)}
     ${f('pyU','หักขาดงาน / ลาไม่รับค่าจ้าง',sl.unpaid,'คิดจากเงินเดือนก่อนหักประกันสังคม')}${f('pyV','หักเบิกล่วงหน้า',sl.adv)}
     ${f('pyX','หักอื่นๆ',sl.other)}<label class="f"><span>หมายเหตุ</span><input id="pyN" value="${esc(sl.note||'')}"></label></div>
+   <div id="pyDW"><h3 style="margin:10px 0 6px">กำหนดชั่วโมงรายวันเอง <span class="muted" style="font-size:12px;font-weight:400">— วันที่ไม่ได้ลงเวลา หรือทำเต็มวัน (ใช้แทนเวลาในระบบ)</span></h3>
+    <div id="pyDays">${(sl.days||[]).map(d=>dayRowHTML(d)).join('')}</div><button class="btn sm g" type="button" onclick="document.getElementById('pyDays').insertAdjacentHTML('beforeend',dayRowHTML({date:'${mo}-01'}))">+ เพิ่มวัน</button></div>
    <label class="row" style="gap:8px;margin:6px 0 4px;font-size:14px;cursor:pointer"><input type="checkbox" id="pyP" style="width:auto" ${sl.paid?'checked':''}> จ่ายแล้ว</label>
    <div class="row end" style="margin-top:12px"><button class="btn" onclick="closeModal()">ยกเลิก</button><button class="btn p" id="pyOk">บันทึก</button></div>`);
+  const tg=()=>{const t=val('pyT');document.getElementById('pyShW').style.display=t==='shift'?'':'none';document.getElementById('pyDW').style.display=t==='shift'||t==='hourly'?'':'none'};document.getElementById('pyT').onchange=tg;tg();
   document.getElementById('pyOk').onclick=()=>{const r=+val('pyR');if(!(r>0))return toast('ใส่อัตราค่าจ้าง');
-    S.payroll=S.payroll||{};S.payroll[uid]={...(S.payroll[uid]||{}),type:val('pyT'),rate:r,otx:+val('pyO')||1.5,sso:document.getElementById('pyS').checked,start:val('pyD')||null};
+    const days=[...document.querySelectorAll('#pyDays .dRow')].map(e=>({date:e.querySelector('.dD').value,hrs:+e.querySelector('.dH').value||0,note:e.querySelector('.dN').value.trim()})).filter(d=>d.date&&d.date.startsWith(mo));
+    S.payroll=S.payroll||{};S.payroll[uid]={...(S.payroll[uid]||{}),type:val('pyT'),rate:r,otx:+val('pyO')||1.5,sso:document.getElementById('pyS').checked,start:val('pyD')||null,shiftH:+val('pyH')||2};
     const paid=document.getElementById('pyP').checked;
-    setSlip(mo,uid,{bonus:+val('pyB')||0,allow:+val('pyA')||0,unpaid:+val('pyU')||0,adv:+val('pyV')||0,other:+val('pyX')||0,note:val('pyN').trim(),paid,paidAt:paid?(sl.paidAt||today()):null});
+    setSlip(mo,uid,{bonus:+val('pyB')||0,allow:+val('pyA')||0,unpaid:+val('pyU')||0,adv:+val('pyV')||0,other:+val('pyX')||0,note:val('pyN').trim(),days,paid,paidAt:paid?(sl.paidAt||today()):null});
     save();closeModal();toast('บันทึกเงินเดือน '+u.name+' แล้ว');rerender()}}
 function ssoForm(){const c=ssoCfg();modal(`<h2>ประกันสังคม</h2><div class="grid g2"><label class="f"><span>อัตราหัก (%)</span><input type="number" step="0.1" id="ssR" value="${c.rate}"></label><label class="f"><span>หักสูงสุดต่อเดือน (บาท)</span><input type="number" id="ssC" value="${c.cap}"></label></div>
   <p class="hint">ตรวจอัตราและเพดานล่าสุดกับสำนักงานประกันสังคมก่อนใช้</p><div class="row end"><button class="btn" onclick="closeModal()">ยกเลิก</button><button class="btn p" onclick="S.payroll=S.payroll||{};S.payroll._sso={rate:+val('ssR')||0,cap:+val('ssC')||0};save();closeModal();rerender()">บันทึก</button></div>`)}
-function paySlip(uid){const mo=ui.payMo,c=payCalc(mo,uid),u=U(uid);if(!c)return;const M=n=>(+n).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2});
-  const L=(a,b)=>b?`<tr><td>${a}</td><td class="n">${M(b)}</td></tr>`:'';
-  const html=`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>สลิปเงินเดือน ${esc(u.name)} ${mo}</title><style>
-  @page{size:A5 landscape;margin:12mm}body{font-family:'Noto Sans Thai','Sarabun','Leelawadee UI',Tahoma,sans-serif;color:#2b2622;font-size:13px;margin:0}
-  .top{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #C6644A;padding-bottom:6px;margin-bottom:12px}.b{color:#C6644A;font-size:20px;letter-spacing:5px;font-weight:700}.b small{display:block;font-size:8px;letter-spacing:3px;color:#7B846E}
-  .g{display:flex;gap:14px}.g>div{flex:1}table{width:100%;border-collapse:collapse}th{text-align:left;background:#E6E1DB;padding:5px 6px}td{padding:4px 6px;border-bottom:1px solid #eee}.n{text-align:right}
-  .net{margin-top:12px;background:#F6F1E8;border-radius:8px;padding:10px 14px;display:flex;justify-content:space-between;font-size:16px;font-weight:700}.net b{color:#C6644A}
-  .muted{color:#7a716a;font-size:11px}.sign{display:flex;justify-content:space-between;margin-top:28px}.sign div{width:40%;text-align:center;border-top:1px solid #999;padding-top:4px;font-size:11px}</style></head><body>
-  <div class="top"><div class="b">OHA<small>ARTISAN BREAD</small></div><div style="text-align:right"><b style="font-size:16px">สลิปเงินเดือน</b><div class="muted">${esc(u.name)} · ${esc(u.pos||'')} · งวด ${thMonth(mo)}</div></div></div>
-  <div class="g"><div><table><tr><th>รายได้</th><th class="n">บาท</th></tr>${L(c.p.type==='monthly'?(c.proDays!=null?'เงินเดือน ('+c.proDays+' วัน ตั้งแต่ '+thDate(c.p.start)+')':'เงินเดือน'):'ค่าแรง ('+(c.p.type==='daily'?c.days+' วัน':num(c.hrs)+' ชม.')+')',c.base)}${L('ค่าล่วงเวลา (OT '+num(c.otH)+' ชม. × '+M(c.otRate)+')',c.otPay)}${L('โบนัส / ค่าคอม',c.bonus)}${L('เบี้ยขยัน / ค่าอื่นๆ',c.allow)}
-   <tr><td><b>รวมรายได้</b></td><td class="n"><b>${M(c.base+c.otPay+c.bonus+c.allow)}</b></td></tr></table></div>
-   <div><table><tr><th>รายการหัก</th><th class="n">บาท</th></tr>${L('หักขาดงาน / ลาไม่รับค่าจ้าง',c.unpaid)}${L('ประกันสังคม',c.ssoAmt)}${L('เบิกล่วงหน้า',c.adv)}${L('หักอื่นๆ',c.other)}
-   <tr><td><b>รวมรายการหัก</b></td><td class="n"><b>${M(c.unpaid+c.ssoAmt+c.adv+c.other)}</b></td></tr></table></div></div>
-  <div class="net"><span>เงินได้สุทธิ</span><b>฿ ${M(c.net)}</b></div>
-  <div class="muted" style="margin-top:6px">วันทำงาน ${c.days} วัน · ${c.sl.paid?'จ่ายแล้ว '+(c.sl.paidAt?thDate(c.sl.paidAt):''):'ยังไม่จ่าย'}${c.sl.note?' · '+esc(c.sl.note):''}</div>
-  <div class="sign"><div>ผู้จ่ายเงิน</div><div>ผู้รับเงิน (${esc(u.name)})</div></div><script>onload=()=>setTimeout(()=>print(),300)<\/script></body></html>`;
+function payerOf(){return PR()._payer||{}}
+function payerForm(){const py=payerOf();window._sigNew=undefined;
+  modal(`<h2>✍ ผู้จ่ายเงิน / ลายเซ็น</h2><p class="muted" style="font-size:13px;margin-top:-4px">ใช้ในใบจ่ายค่าจ้างและสลิปทุกใบ · เก็บไว้ในส่วนที่เห็นเฉพาะเจ้าของ</p>
+   <label class="f"><span>ชื่อผู้จ่ายเงิน</span><input id="pyNm" value="${esc(py.name||'')}" placeholder="เช่น ณัฐรีญา ศิริมณี"></label>
+   <label class="f"><span>รูปลายเซ็น (พื้นขาว)</span><input type="file" accept="image/*" id="pySig"><small class="hint">ระบบตัดพื้นหลังขาวออกและย่อขนาดให้อัตโนมัติ</small></label>
+   <div id="sigPrev" style="min-height:70px;background:#fff;border:1px dashed var(--plaster);border-radius:8px;display:flex;align-items:center;justify-content:center;margin-bottom:8px">${py.sig?`<img src="${py.sig}" style="max-height:80px">`:'<span class="muted">ยังไม่มีลายเซ็น</span>'}</div>
+   ${py.sig?`<label class="row" style="gap:6px;font-size:13px;cursor:pointer"><input type="checkbox" id="sigDel" style="width:auto"> ลบลายเซ็น</label>`:''}
+   <div class="row end" style="margin-top:12px"><button class="btn" onclick="closeModal()">ยกเลิก</button><button class="btn p" id="pyrOk">บันทึก</button></div>`);
+  document.getElementById('pySig').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{
+    const c=document.createElement('canvas'),W=Math.min(im.width,1600),H=Math.round(im.height*W/im.width);c.width=W;c.height=H;const x=c.getContext('2d');x.drawImage(im,0,0,W,H);
+    const d=x.getImageData(0,0,W,H),a=d.data;let x0=W,y0=H,x1=0,y1=0;
+    for(let i=0;i<a.length;i+=4){const l=(a[i]+a[i+1]+a[i+2])/3,al=Math.max(0,Math.min(1,(235-l)/120));a[i+3]=Math.round(al*a[i+3]);if(al>0.1){const p=i/4,px=p%W,py2=(p-px)/W;if(px<x0)x0=px;if(px>x1)x1=px;if(py2<y0)y0=py2;if(py2>y1)y1=py2}}
+    if(x1<=x0)return toast('ไม่พบลายเซ็นในรูป');x.putImageData(d,0,0);
+    let mw=300,mh=90,out;do{const sc=Math.min(1,mw/(x1-x0+12),mh/(y1-y0+12)),o=document.createElement('canvas');o.width=Math.round((x1-x0+12)*sc);o.height=Math.round((y1-y0+12)*sc);
+      const ox=o.getContext('2d');ox.fillStyle='#fff';ox.fillRect(0,0,o.width,o.height);ox.drawImage(c,x0-6,y0-6,x1-x0+12,y1-y0+12,0,0,o.width,o.height);out=o.toDataURL('image/jpeg',0.8);mw*=0.8;mh*=0.8}while(out.length>12000&&mw>80);
+    window._sigNew=out;document.getElementById('sigPrev').innerHTML=`<img src="${out}" style="max-height:80px">`};im.src=r.result};r.readAsDataURL(f)};
+  document.getElementById('pyrOk').onclick=()=>{S.payroll=S.payroll||{};const del=document.getElementById('sigDel');
+    S.payroll._payer={name:val('pyNm').trim(),sig:del&&del.checked?'':(window._sigNew!==undefined?window._sigNew:(py.sig||''))};save();closeModal();toast('บันทึกผู้จ่ายเงินแล้ว')}}
+function dayRowHTML(d){return `<div class="dRow row" style="gap:6px;flex-wrap:nowrap;margin-bottom:6px"><input type="date" class="dD" value="${d.date||''}" style="width:150px"><input type="number" step="0.5" min="0" class="dH" value="${d.hrs||''}" placeholder="ชม." style="width:80px"><input class="dN" value="${esc(d.note||'')}" placeholder="หมายเหตุ เช่น มาเต็มวัน"><button class="btn sm g" type="button" onclick="this.parentNode.remove()">✕</button></div>`}
+/* อ่านจำนวนเงินเป็นตัวอักษรไทย */
+function bahtText(n){n=Math.round(n*100)/100;const D=['','หนึ่ง','สอง','สาม','สี่','ห้า','หก','เจ็ด','แปด','เก้า'],P=['','สิบ','ร้อย','พัน','หมื่น','แสน','ล้าน'];
+  const rd=x=>{let s='',str=String(x);if(x>=1e6)return rd(Math.floor(x/1e6))+'ล้าน'+(x%1e6?rd(x%1e6):'');const L=str.length;
+    for(let i=0;i<L;i++){const d=+str[i],pos=L-i-1;if(!d)continue;if(pos===1&&d===1)s+='สิบ';else if(pos===1&&d===2)s+='ยี่สิบ';else if(pos===0&&d===1&&L>1)s+='เอ็ด';else s+=D[d]+P[pos]}return s};
+  const b=Math.floor(n),st=Math.round((n-b)*100);return (b?rd(b)+'บาท':'')+(st?rd(st)+'สตางค์':'ถ้วน')}
+function printPick(){const mo=ui.payMo,L=S.users.filter(u=>u.role==='staff'&&payCalc(mo,u.id));if(!L.length)return toast('ยังไม่มีพนักงานที่ตั้งเงินเดือน');
+  modal(`<h2>🖨 พิมพ์ใบจ่ายค่าจ้าง — ${thMonth(mo)}</h2><h3 style="margin:4px 0 6px">เลือกพนักงาน</h3>
+   ${L.map(u=>{const c=payCalc(mo,u.id);return `<label class="list-item" style="cursor:pointer"><input type="checkbox" class="ppU" value="${u.id}" checked style="width:auto"><div class="sp"><b>${esc(u.name)}</b><div class="muted" style="font-size:12px">${TYPE_TH[c.p.type]} · สุทธิ ฿${money(c.net)}</div></div></label>`}).join('')}
+   <h3 style="margin:12px 0 6px">รูปแบบ</h3>
+   <label class="list-item" style="cursor:pointer"><input type="radio" name="ppF" value="full" checked style="width:auto"><div class="sp"><b>ใบจ่ายค่าจ้างแบบละเอียด</b><div class="muted" style="font-size:12px">A4 · รายได้/รายการหัก + ตารางเวลารายวัน + วิธีคิด + ช่องเซ็น</div></div></label>
+   <label class="list-item" style="cursor:pointer"><input type="radio" name="ppF" value="slip" style="width:auto"><div class="sp"><b>สลิปเงินเดือนแบบย่อ</b><div class="muted" style="font-size:12px">ครึ่งหน้า A4 · รายได้/รายการหัก + ยอดสุทธิ</div></div></label>
+   <div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">ยกเลิก</button><button class="btn p" onclick="const u=[...document.querySelectorAll('.ppU:checked')].map(e=>e.value);if(!u.length)return toast('เลือกพนักงานอย่างน้อย 1 คน');payPrint(u,document.querySelector('[name=ppF]:checked').value);closeModal()">พิมพ์</button></div>`)}
+function payDoc(mo,uid,fmt){const c=payCalc(mo,uid),u=U(uid);if(!c)return '';const M=n=>(+n).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2}),p=c.p;
+  const L=(a,b,h)=>b?`<tr><td>${a}${h?`<div class="m s">${h}</div>`:''}</td><td class="n">${M(b)}</td></tr>`:'';
+  const pt=p.type==='shift'||p.type==='hourly';
+  const baseLbl=p.type==='monthly'?(c.proDays!=null?`เงินเดือน (${c.proDays} วัน ตั้งแต่ ${thDate(p.start)})`:'เงินเดือน'):p.type==='daily'?`ค่าแรงรายวัน (${c.days} วัน)`:`ค่าจ้าง ${num(c.payH)} ชม.`;
+  const baseHow=p.type==='monthly'?(c.proDays!=null?`${money(p.rate)} ÷ 30 × ${c.proDays}`:''):p.type==='daily'?`${money(p.rate)} × ${c.days} วัน`:`${num(c.payH)} ชม. × ${M(p.rate)} บาท`;
+  const inc=c.base+c.otPay+c.bonus+c.allow,ded=c.unpaid+c.ssoAmt+c.adv+c.other;
+  const info=`<div class="info"><div><span class="m">พนักงาน</span><br><b>${esc(u.name)}</b> · ${esc(u.pos||'')}</div><div><span class="m">รูปแบบ</span><br><b>${TYPE_TH[p.type]}</b>${p.type==='shift'?` · กะ ${p.shiftH||2} ชม./วัน`:''}</div><div><span class="m">อัตรา</span><br><b>${M(p.rate)} ${p.type==='monthly'?'บาท/เดือน':p.type==='daily'?'บาท/วัน':'บาท/ชม.'}</b></div>${p.start?`<div><span class="m">วันเริ่มงาน</span><br><b>${thDate(p.start)}</b></div>`:''}</div>`;
+  const money2=`<div class="g"><div><table><tr><th>รายได้</th><th class="n">บาท</th></tr>${L(baseLbl,c.base,fmt==='full'?baseHow:'')}${L(`ค่าล่วงเวลา (OT ${num(c.otH)} ชม.)`,c.otPay,fmt==='full'?`${M(c.hourly)} × ${p.otx||1.5} เท่า = ${M(c.otRate)} บาท/ชม.`:'')}${L('โบนัส / ค่าคอม',c.bonus)}${L('เบี้ยขยัน / ค่าอื่นๆ',c.allow)}<tr class="tot"><td>รวมรายได้</td><td class="n">${M(inc)}</td></tr></table></div>
+    <div><table><tr><th>รายการหัก</th><th class="n">บาท</th></tr>${L('หักขาดงาน / ลาไม่รับค่าจ้าง',c.unpaid)}${L('ประกันสังคม',c.ssoAmt)}${L('เบิกล่วงหน้า',c.adv)}${L('หักอื่นๆ',c.other)}${ded?'':'<tr><td>—</td><td class="n">0.00</td></tr>'}<tr class="tot"><td>รวมรายการหัก</td><td class="n">${M(ded)}</td></tr></table></div></div>
+   <div class="net"><span>เงินได้สุทธิ</span><b>฿ ${M(c.net)}</b></div><div class="m" style="text-align:right;margin-top:-4px">(${bahtText(c.net)})</div>`;
+  let detail='';
+  if(fmt==='full'){const R=c.dayRows;
+    if(pt)detail=`<h3>รายละเอียดชั่วโมงรายวัน</h3><table><tr><th>วันที่</th><th>เข้า</th><th>ออก</th>${p.type==='shift'?'<th class="n">ตามกะ</th><th class="n">เกินกะ</th>':''}<th class="n">ชม.ที่จ่าย</th><th class="n">บาท</th><th>หมายเหตุ</th></tr>
+      ${R.map(d=>`<tr><td>${thDay(d.date)}</td><td>${d.man?'—':d.in}</td><td>${d.man?'—':d.out}</td>${p.type==='shift'?`<td class="n">${num(d.sh)}</td><td class="n">${d.extra?num(d.extra):'—'}</td>`:''}<td class="n"><b>${num(d.hrs)}</b></td><td class="n">${M(d.amt)}</td><td class="s">${esc(d.note)}</td></tr>`).join('')}
+      <tr class="tot"><td colspan="${p.type==='shift'?5:3}">รวม ${c.days} วัน</td><td class="n">${num(c.payH+c.otH)}</td><td class="n">${M(c.base+c.otPay)}</td><td></td></tr></table>
+      <div class="note">${p.type==='shift'?`จ่ายตามกะวันละ ${p.shiftH||2} ชม. ทุกวันที่มาทำงาน · เวลาที่อยู่เกินกะนับเพิ่มทุก 30 นาที ปัดลง · `:'คิดตามเวลาเข้า–ออกจริง (หักพักเมื่อเกิน 5 ชม.) · '}ส่วนที่เกิน 8 ชม./วัน คิดเป็น OT ${p.otx||1.5} เท่า</div>`;
+    else{const ot=R.filter(d=>d.ot>0);detail=ot.length?`<h3>รายละเอียด OT ที่อนุมัติ</h3><table style="width:70%"><tr><th>วันที่</th><th>เข้า</th><th>ออก</th><th class="n">OT (ชม.)</th></tr>${ot.map(d=>`<tr><td>${thDay(d.date)}</td><td>${d.in}</td><td>${d.out}</td><td class="n">${num(d.ot)}</td></tr>`).join('')}<tr class="tot"><td colspan="3">รวม</td><td class="n">${num(c.otH)}</td></tr></table>
+      <div class="note">OT นับเฉพาะชั่วโมงที่เจ้าของอนุมัติ · ค่าจ้างต่อชั่วโมง = เงินเดือน ÷ 30 ÷ 8</div>`:''}}
+  return `<section class="${fmt}"><div class="top"><div class="b">OHA<small>ARTISAN BREAD</small></div><div style="text-align:right"><b style="font-size:17px">${fmt==='full'?'ใบจ่ายค่าจ้าง':'สลิปเงินเดือน'}</b><div class="m">งวด ${thMonth(mo)}</div></div></div>
+   ${info}${money2}${detail}<div class="m s" style="margin-top:8px">วันทำงาน ${c.days} วัน · ${c.sl.paid?'จ่ายแล้ว '+(c.sl.paidAt?thDate(c.sl.paidAt):''):'วันที่จ่าย ......../......../........'}${c.sl.note?' · '+esc(c.sl.note):''}</div>
+   ${signBlock(u)}</section>`}
+function signBlock(u){const py=payerOf();return `<div class="sign"><div><div class="sg">${py.sig?`<img src="${py.sig}">`:''}</div><div class="ln">ผู้จ่ายเงิน${py.name?`<br>(${esc(py.name)})`:''}</div></div><div><div class="sg"></div><div class="ln">ผู้รับเงิน<br>(${esc(u.name)})</div></div></div>`}
+function payPrint(uids,fmt){const mo=ui.payMo,docs=uids.map(id=>payDoc(mo,id,fmt)).filter(Boolean);if(!docs.length)return;
+  const html=`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>${fmt==='full'?'ใบจ่ายค่าจ้าง':'สลิปเงินเดือน'} ${mo}</title><style>
+  @page{size:A4;margin:12mm}body{font-family:'Noto Sans Thai','Sarabun','Leelawadee UI',Tahoma,sans-serif;color:#2b2622;font-size:12px;margin:0}
+  section{page-break-after:always}section:last-child{page-break-after:auto}section.slip{height:132mm;page-break-after:auto;border-bottom:1px dashed #bbb;margin-bottom:8mm;padding-bottom:4mm;overflow:hidden}section.slip:nth-of-type(2n){page-break-after:always}
+  .top{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #C6644A;padding-bottom:6px;margin-bottom:10px}.b{color:#C6644A;font-size:20px;letter-spacing:5px;font-weight:700}.b small{display:block;font-size:8px;letter-spacing:3px;color:#7B846E}
+  .info{display:flex;gap:8px;margin-bottom:10px}.info>div{flex:1;background:#F6F1E8;border-radius:8px;padding:6px 10px;font-size:11.5px}
+  .g{display:flex;gap:14px}.g>div{flex:1}table{width:100%;border-collapse:collapse}th{text-align:left;background:#E6E1DB;padding:5px 6px;font-size:11px}td{padding:4px 6px;border-bottom:1px solid #eee}.n{text-align:right}tr.tot td{font-weight:700;border-top:1.5px solid #2b2622}
+  .net{margin-top:10px;background:#F6F1E8;border-radius:8px;padding:9px 14px;display:flex;justify-content:space-between;font-size:16px;font-weight:700}.net b{color:#C6644A}
+  h3{font-size:12.5px;margin:14px 0 5px}.note{font-size:10.5px;color:#5c5650;background:#F6F1E8;border-radius:6px;padding:6px 10px;margin-top:6px}
+  .m{color:#7a716a}.s{font-size:10.5px}.sign{display:flex;justify-content:space-between;margin-top:18px}.sign>div{width:40%;text-align:center}.sg{height:52px;display:flex;align-items:flex-end;justify-content:center}.sg img{max-height:50px;max-width:100%;mix-blend-mode:multiply}.ln{border-top:1px solid #999;padding-top:4px;font-size:11px;line-height:1.5}
+  .bar{position:sticky;top:0;background:#fff;padding:10px;border-bottom:1px solid #ddd;text-align:center;margin-bottom:10px}.bar button{font:inherit;padding:8px 18px;border-radius:8px;border:0;background:#C6644A;color:#fff;cursor:pointer}
+  @media print{.bar{display:none}}</style></head><body><div class="bar"><button onclick="print()">🖨 พิมพ์ / บันทึก PDF</button></div>${docs.join('')}<script>onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`;
   const w=window.open('','_blank');if(!w)return toast('เบราว์เซอร์บล็อกหน้าต่างใหม่ — อนุญาต pop-up แล้วลองอีกครั้ง');w.document.write(html);w.document.close()}
+function paySlip(uid){payPrint([uid],'slip')}
 
 /* ================= คำนวณ OT (เจ้าของ) ================= */
 const OT_ROUND={'30':'ปัดลงทุก 30 นาที','15':'ปัดลงทุก 15 นาที','60':'ปัดลงทุก 1 ชม.','0':'ไม่ปัด (ตามจริง)'};
@@ -1641,7 +1713,7 @@ function laborOf(mo){const pr=PR();let base=0,ot=0,det=[];
   S.users.forEach(u=>{const p=pr[u.id];if(!p||!(+p.rate))return;const att=S.attendance.filter(a=>a.uid===u.id&&a.date.startsWith(mo));
     const hrs=att.reduce((s,a)=>s+netHours(a),0),hourly=p.type==='monthly'?p.rate/30/8:p.type==='daily'?p.rate/8:+p.rate;
     const pc=payCalc(mo,u.id),b=pc?pc.base:0;
-    const oh=S.ot.filter(o=>o.uid===u.id&&o.status==='approved'&&o.date.startsWith(mo)).reduce((s,o)=>s+ +o.hours,0),o=oh*hourly*(+p.otx||1.5);
+    const o=pc?pc.otPay:0;
     const sl=slipOf(mo,u.id),adj=(+sl.bonus||0)+(+sl.allow||0)-(+sl.unpaid||0);
     if((p.type==='monthly'||p.type==='daily')&&!att.length&&!sl.paid)return;/* เดือนที่ไม่มีการลงเวลา ไม่คิด */base+=b+adj;ot+=o;det.push({u,b:b+adj,o,hrs})});
   return {base,ot,total:base+ot,det}}
