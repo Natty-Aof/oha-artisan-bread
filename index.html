@@ -708,6 +708,9 @@ function payForm(uid){const mo=ui.payMo,u=U(uid),p=PR()[uid]||{},sl=slipOf(mo,ui
    <h3 style="margin:4px 0 8px">ค่าจ้าง (ใช้ทุกเดือน)</h3><div class="grid g3">
     <label class="f"><span>รูปแบบ</span><select id="pyT">${Object.entries(TYPE_TH).map(([k,n])=>`<option value="${k}" ${(p.type||'monthly')===k?'selected':''}>${n}</option>`).join('')}</select></label>
     ${f('pyR','อัตรา (บาท) — รายเดือน: ต่อเดือน · พาร์ทไทม์/รายชั่วโมง: ต่อชั่วโมง',p.rate)}${f('pyO','OT (เท่า)',p.otx||1.5)}</div>
+   <h3 style="margin:10px 0 6px">บัญชีรับเงินเดือน <span class="muted" style="font-size:12px;font-weight:400">— เห็นเฉพาะเจ้าของ</span></h3>
+   <div class="grid g2"><label class="f"><span>ธนาคาร</span><input id="bkN" value="${esc((p.bank||{}).name||'')}" placeholder="เช่น ธนาคารกสิกรไทย"></label><label class="f"><span>สาขา</span><input id="bkB" value="${esc((p.bank||{}).branch||'')}"></label>
+    <label class="f"><span>เลขที่บัญชี</span><input id="bkA" value="${esc((p.bank||{}).acct||'')}" inputmode="numeric" placeholder="xxx-x-xxxxx-x"></label><label class="f"><span>ชื่อบัญชี</span><input id="bkH" value="${esc((p.bank||{}).holder||'')}"></label></div>
    <div id="pyShW">${f('pyH','ชั่วโมงตามกะ / วัน (พาร์ทไทม์)',p.shiftH||2,'เช่น กะ 17:00–19:00 = 2 ชม.')}</div>
    <label class="f"><span>วันเริ่มงาน</span><input type="date" id="pyD" value="${p.start||''}"><label class="row" style="gap:6px;font-size:13px;margin-top:6px;cursor:pointer"><input type="checkbox" id="pyDH" style="width:auto" ${p.startHalf?'checked':''}> วันแรกทำครึ่งวัน</label><small class="hint">เดือนแรกคิดเงินเดือนตามวันที่ทำงานจริง = เงินเดือน ÷ 30 × จำนวนวันตั้งแต่วันเริ่มงานถึงสิ้นเดือน</small></label>
    <label class="row" style="gap:8px;margin:2px 0 12px;font-size:14px;cursor:pointer"><input type="checkbox" id="pyS" style="width:auto" ${p.sso?'checked':''}> หักประกันสังคม (${ssoCfg().rate}% สูงสุด ฿${money(ssoCfg().cap)})</label>
@@ -722,7 +725,7 @@ function payForm(uid){const mo=ui.payMo,u=U(uid),p=PR()[uid]||{},sl=slipOf(mo,ui
   const tg=()=>{const t=val('pyT');document.getElementById('pyShW').style.display=t==='shift'?'':'none';document.getElementById('pyDW').style.display=t==='shift'||t==='hourly'?'':'none'};document.getElementById('pyT').onchange=tg;tg();
   document.getElementById('pyOk').onclick=()=>{const r=+val('pyR');if(!(r>0))return toast('ใส่อัตราค่าจ้าง');
     const days=[...document.querySelectorAll('#pyDays .dRow')].map(e=>({date:e.querySelector('.dD').value,hrs:+e.querySelector('.dH').value||0,note:e.querySelector('.dN').value.trim()})).filter(d=>d.date&&d.date.startsWith(mo));
-    S.payroll=S.payroll||{};S.payroll[uid]={...(S.payroll[uid]||{}),type:val('pyT'),rate:r,otx:+val('pyO')||1.5,sso:document.getElementById('pyS').checked,start:val('pyD')||null,startHalf:document.getElementById('pyDH').checked,shiftH:+val('pyH')||2};
+    S.payroll=S.payroll||{};S.payroll[uid]={...(S.payroll[uid]||{}),type:val('pyT'),rate:r,otx:+val('pyO')||1.5,sso:document.getElementById('pyS').checked,start:val('pyD')||null,startHalf:document.getElementById('pyDH').checked,shiftH:+val('pyH')||2,bank:{name:val('bkN').trim(),branch:val('bkB').trim(),acct:val('bkA').trim(),holder:val('bkH').trim()}};
     const paid=document.getElementById('pyP').checked;
     setSlip(mo,uid,{bonus:+val('pyB')||0,allow:+val('pyA')||0,unpaid:+val('pyU')||0,adv:+val('pyV')||0,other:+val('pyX')||0,note:val('pyN').trim(),days,paid,paidAt:paid?(sl.paidAt||today()):null});
     save();closeModal();toast('บันทึกเงินเดือน '+u.name+' แล้ว');rerender()}}
@@ -785,7 +788,8 @@ function payDoc(mo,uid,fmt){const c=payCalc(mo,uid),u=U(uid);if(!c)return '';con
    <header>${co}<div class="ttl"><h1>${full?'ใบจ่ายค่าจ้าง':'สลิปเงินเดือน'}</h1><div class="en">${full?'PAYMENT VOUCHER':'PAYSLIP'}</div>
      <table class="meta"><tr><th>เลขที่</th><td>${docNo}</td></tr><tr><th>งวด</th><td>${thMonth(mo)}</td></tr>${c.sl.paid&&c.sl.paidAt?`<tr><th>วันที่จ่าย</th><td>${thDate(c.sl.paidAt)}</td></tr>`:''}</table></div></header>
    <div class="info"><table>${R2('ชื่อ–นามสกุล',`<b>${esc(u.fullName||u.name)}</b>${u.fullName?` (${esc(u.name)})`:''}`)}${R2('ตำแหน่ง',esc(u.pos||'พนักงาน'))}</table>
-    <table>${R2('รูปแบบค่าจ้าง',TYPE_TH[p.type]+(p.type==='shift'?` (${p.shiftH||2} ชม./วัน)`:''))}${R2('อัตราค่าจ้าง',M(p.rate)+(p.type==='monthly'?' บาท/เดือน':p.type==='daily'?' บาท/วัน':' บาท/ชม.'))}${p.start?R2('วันเริ่มงาน',thDate(p.start)):''}</table></div>
+    <table>${R2('รูปแบบค่าจ้าง',TYPE_TH[p.type]+(p.type==='shift'?` (${p.shiftH||2} ชม./วัน)`:''))}${R2('อัตราค่าจ้าง',M(p.rate)+(p.type==='monthly'?' บาท/เดือน':p.type==='daily'?' บาท/วัน':' บาท/ชม.'))}${p.start?R2('วันเริ่มงาน',thDate(p.start)):''}</table>
+   ${p.bank&&p.bank.acct?`<div class="bank"><div><span>โอนเข้าบัญชี</span><b>${esc(p.bank.name||'')}</b>${p.bank.branch?`<i>สาขา${esc(p.bank.branch.replace(/^สาขา\s*/,''))}</i>`:''}</div><div><span>เลขที่บัญชี</span><b class="ac">${esc(p.bank.acct)}</b></div><div><span>ชื่อบัญชี</span><b>${esc(p.bank.holder||'')}</b></div></div>`:''}</div>
    <div class="cols"><table class="money"><thead><tr><th>รายได้</th><th class="n">จำนวนเงิน (บาท)</th></tr></thead><tbody>${L(baseLbl,c.base,full?baseHow:'')}${L(`ค่าล่วงเวลา (OT ${num(c.otH)} ชม.)`,c.otPay,full?`${M(c.hourly)} × ${p.otx||1.5} เท่า = ${M(c.otRate)} บาท/ชม.`:'')}${L('โบนัส / ค่าคอมมิชชั่น',c.bonus)}${L('เบี้ยขยัน / ค่าอื่นๆ',c.allow)}</tbody><tfoot><tr><td>รวมรายได้</td><td class="n">${M(inc)}</td></tr></tfoot></table>
     <table class="money"><thead><tr><th>รายการหัก</th><th class="n">จำนวนเงิน (บาท)</th></tr></thead><tbody>${L('หักขาดงาน / ลาไม่รับค่าจ้าง',c.unpaid)}${L('ประกันสังคม',c.ssoAmt)}${L('เบิกล่วงหน้า',c.adv)}${L('หักอื่นๆ',c.other)}${ded?'':'<tr><td class="none">— ไม่มีรายการหัก —</td><td class="n">0.00</td></tr>'}</tbody><tfoot><tr><td>รวมรายการหัก</td><td class="n">${M(ded)}</td></tr></tfoot></table></div>
    <div class="net"><div><span>เงินได้สุทธิ</span><small>(${bahtText(c.net)})</small></div><b>${M(c.net)} บาท</b></div>
@@ -796,17 +800,18 @@ function payDoc(mo,uid,fmt){const c=payCalc(mo,uid),u=U(uid);if(!c)return '';con
 function signBlock(u,c){const py=payerOf(),dt=c&&c.sl.paid&&c.sl.paidAt?thDate(c.sl.paidAt):'........./........./.........';
   return `<div class="sign"><div><div class="sg">${py.sig?`<img src="${py.sig}">`:''}</div><div class="nm">( ${py.name?esc(py.name):'..................................'} )</div><div class="rl">ผู้จ่ายเงิน</div><div class="dt">วันที่ ${dt}</div></div>
     <div><div class="sg"></div><div class="nm">( ${esc(u.fullName||u.name)} )</div><div class="rl">ผู้รับเงิน</div><div class="dt">วันที่ ${dt}</div></div></div>`}
-const PAY_CSS=`@page{size:A4;margin:14mm 14mm 12mm}
+const PAY_CSS=`@page{size:A4;margin:11mm 14mm 9mm}
 *{box-sizing:border-box}body{font-family:'Anuphan','Leelawadee UI',Tahoma,sans-serif;font-weight:400;color:#2b2622;font-size:12px;line-height:1.45;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .doc{page-break-after:always;background:#fff;max-width:182mm;margin:0 auto}.doc:last-child{page-break-after:auto}
-.doc.slip{page-break-inside:avoid;page-break-after:auto;padding-bottom:5mm;margin-bottom:5mm;border-bottom:1px dashed #bdb5ad}.doc.slip:nth-of-type(2n){page-break-after:always;border-bottom:0}
+.doc.slip{page-break-inside:avoid;page-break-after:auto;padding-bottom:4mm;margin-bottom:4mm;border-bottom:1px dashed #bdb5ad}.doc.slip:nth-of-type(2n){page-break-after:always;border-bottom:0}
 header{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;padding-bottom:12px;border-bottom:2px solid #C6644A}
 .logo{font-family:'Jost',sans-serif;font-weight:300;font-size:30px;letter-spacing:11px;color:#C6644A;line-height:1}.logo span{display:block;font-size:8px;letter-spacing:4.4px;color:#7B846E;margin-top:4px}
 .cn{font-weight:600;font-size:14px;margin-top:10px}.ca{font-size:11.5px;color:#5c5650;line-height:1.5}
 .ttl{text-align:right;min-width:210px}.ttl h1{font-size:24px;font-weight:600;margin:0;line-height:1.15}.ttl .en{font-family:'Jost',sans-serif;font-size:10px;letter-spacing:3px;color:#C6644A;margin:2px 0 8px}
 .meta{margin-left:auto;border-collapse:collapse;font-size:12px}.meta th{text-align:left;font-weight:400;color:#7a716a;padding:1px 10px 1px 0}.meta td{text-align:right;font-weight:600}
-.info{display:grid;grid-template-columns:1.2fr 1fr;gap:24px;margin:14px 0;padding:10px 16px;background:#F6F1E8;border-radius:8px}
+.info{display:grid;grid-template-columns:1.2fr 1fr;gap:8px 24px;margin:14px 0;padding:10px 16px;background:#F6F1E8;border-radius:8px}
 .info table{border-collapse:collapse;width:100%}.info th{text-align:left;font-weight:400;color:#7a716a;width:105px;padding:2px 0;vertical-align:top}.info td{padding:2px 0}.info b{font-weight:600;font-size:14px}
+.bank{grid-column:1/-1;display:grid;grid-template-columns:1.3fr 1fr 1.2fr;gap:12px;padding-top:6px;margin-top:-2px;border-top:1px dashed #d8d1c9;font-size:12px}.bank>div{display:flex;flex-direction:column}.bank span{color:#7a716a;font-size:11px}.bank b{font-weight:600}.bank i{font-style:normal;font-size:11px;color:#5c5650}.bank .ac{letter-spacing:.6px;font-size:13px}.doc.slip .bank{padding-top:4px}
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
 table.money,table.grid{width:100%;border-collapse:collapse}
 table.money th,table.grid th{background:#E6E1DB;text-align:left;font-weight:600;padding:6px 9px;font-size:12px}
@@ -816,13 +821,13 @@ table.money tfoot td,table.grid tfoot td{font-weight:600;border-top:1.5px solid 
 .net{display:flex;justify-content:space-between;align-items:center;margin:14px 0 4px;padding:11px 18px;background:#F6F1E8;border-left:5px solid #C6644A;border-radius:6px}
 .net span{font-size:16px;font-weight:600;display:block}.net small{font-size:11.5px;color:#7a716a}.net b{font-size:24px;font-weight:600;color:#C6644A;font-variant-numeric:tabular-nums;white-space:nowrap}
 h3{font-size:13.5px;margin:14px 0 5px;font-weight:600}
-table.grid{font-size:11.5px}table.grid.w70{width:72%}table.grid td{padding:2.5px 9px;border-bottom:1px solid #EEE9E3;white-space:nowrap}table.grid td.nt{white-space:normal;color:#7a716a;font-size:11px}
+table.grid{font-size:11.5px}table.grid.w70{width:72%}table.grid td{padding:2px 9px;border-bottom:1px solid #EEE9E3;white-space:nowrap}table.grid td.nt{white-space:normal;color:#7a716a;font-size:11px}
 .rule{font-size:11.5px;color:#7a716a;margin:6px 0 0}
-.sign{display:flex;justify-content:space-between;margin-top:26px;page-break-inside:avoid}.sign>div{width:36%;text-align:center;font-size:12.5px}
+.sign{display:flex;justify-content:space-between;margin-top:20px;page-break-inside:avoid}.sign>div{width:36%;text-align:center;font-size:12.5px}
 .sg{height:50px;display:flex;align-items:flex-end;justify-content:center;border-bottom:1px dotted #2b2622}.sg img{max-height:46px;max-width:80%;mix-blend-mode:multiply}
 .nm{margin-top:6px}.rl{font-weight:600}.dt{font-size:11.5px;color:#7a716a;margin-top:2px}
-footer{margin-top:16px;padding-top:6px;border-top:1px solid #E6E1DB;font-size:10.5px;color:#9a918a;text-align:center}
-.doc.slip{font-size:11.5px}.doc.slip header{padding-bottom:7px}.doc.slip .cn{margin-top:5px;font-size:13px}.doc.slip .ca{font-size:10.5px}.doc.slip table.money td,.doc.slip table.money th{padding:4px 9px}.doc.slip .net{margin:10px 0 0;padding:8px 16px}.doc.slip .net b{font-size:20px}.doc.slip .logo{font-size:24px}.doc.slip .ttl h1{font-size:20px}.doc.slip .info{margin:8px 0;padding:7px 14px}.doc.slip .sign{margin-top:8px}.doc.slip .sg{height:40px}.doc.slip .sg img{max-height:36px}
+footer{margin-top:12px;padding-top:6px;border-top:1px solid #E6E1DB;font-size:10.5px;color:#9a918a;text-align:center}
+.doc.slip{font-size:11.5px}.doc.slip header{padding-bottom:7px}.doc.slip .cn{margin-top:5px;font-size:13px}.doc.slip .ca{font-size:10.5px}.doc.slip table.money td,.doc.slip table.money th{padding:4px 9px}.doc.slip .net{margin:10px 0 0;padding:8px 16px}.doc.slip .net b{font-size:20px}.doc.slip .logo{font-size:22px}.doc.slip .cols table.money th{padding:3px 9px}.doc.slip .meta{font-size:11px}.doc.slip .ttl .en{margin-bottom:4px}.doc.slip .ttl h1{font-size:20px}.doc.slip .info{margin:8px 0;padding:7px 14px}.doc.slip .sign{margin-top:4px}.doc.slip .sg{height:34px}.doc.slip .sg img{max-height:32px}.doc.slip .dt{display:none}.doc.slip .info{gap:4px 24px}.doc.slip .info th,.doc.slip .info td{padding:1px 0}
 .bar{position:sticky;top:0;background:#fff;padding:10px;border-bottom:1px solid #ddd;text-align:center;margin-bottom:16px;z-index:2}.bar button{font:inherit;padding:8px 22px;border-radius:999px;border:0;background:#C6644A;color:#fff;cursor:pointer}
 @media screen{body{background:#efebe6;padding:0 0 24px}.doc{padding:14mm;margin-bottom:16px;box-shadow:0 2px 12px rgba(0,0,0,.08)}}
 @media print{.bar{display:none}}`;
