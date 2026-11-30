@@ -675,7 +675,7 @@ function payCalc(mo,uid){const p=PR()[uid];if(!p||!(+p.rate))return null;const s
   const att=S.attendance.filter(a=>a.uid===uid&&a.date.startsWith(mo)),hrs=att.reduce((t,a)=>t+netHours(a),0);
   const hourly=p.type==='monthly'?p.rate/30/8:p.type==='daily'?p.rate/8:+p.rate;
   const dim=new Date(+mo.slice(0,4),+mo.slice(5,7),0).getDate();let proDays=null;
-  if(p.type==='monthly'&&p.start&&p.start.slice(0,7)===mo&&+p.start.slice(8)>1)proDays=dim-+p.start.slice(8)+1;
+  if(p.type==='monthly'&&p.start&&p.start.slice(0,7)===mo&&(+p.start.slice(8)>1||p.startHalf))proDays=dim-+p.start.slice(8)+1-(p.startHalf?0.5:0);
   if(p.type==='monthly'&&p.start&&p.start.slice(0,7)>mo)proDays=0;
   let base,otH,payH=null;const otRate=hourly*(+p.otx||1.5);
   if(p.type==='shift'||p.type==='hourly'){payH=days.reduce((t,d)=>t+d.reg,0);otH=days.reduce((t,d)=>t+d.ot,0);base=r2(payH*p.rate)}
@@ -709,7 +709,7 @@ function payForm(uid){const mo=ui.payMo,u=U(uid),p=PR()[uid]||{},sl=slipOf(mo,ui
     <label class="f"><span>รูปแบบ</span><select id="pyT">${Object.entries(TYPE_TH).map(([k,n])=>`<option value="${k}" ${(p.type||'monthly')===k?'selected':''}>${n}</option>`).join('')}</select></label>
     ${f('pyR','อัตรา (บาท) — รายเดือน: ต่อเดือน · พาร์ทไทม์/รายชั่วโมง: ต่อชั่วโมง',p.rate)}${f('pyO','OT (เท่า)',p.otx||1.5)}</div>
    <div id="pyShW">${f('pyH','ชั่วโมงตามกะ / วัน (พาร์ทไทม์)',p.shiftH||2,'เช่น กะ 17:00–19:00 = 2 ชม.')}</div>
-   <label class="f"><span>วันเริ่มงาน</span><input type="date" id="pyD" value="${p.start||''}"><small class="hint">เดือนแรกคิดเงินเดือนตามวันที่ทำงานจริง = เงินเดือน ÷ 30 × จำนวนวันตั้งแต่วันเริ่มงานถึงสิ้นเดือน</small></label>
+   <label class="f"><span>วันเริ่มงาน</span><input type="date" id="pyD" value="${p.start||''}"><label class="row" style="gap:6px;font-size:13px;margin-top:6px;cursor:pointer"><input type="checkbox" id="pyDH" style="width:auto" ${p.startHalf?'checked':''}> วันแรกทำครึ่งวัน</label><small class="hint">เดือนแรกคิดเงินเดือนตามวันที่ทำงานจริง = เงินเดือน ÷ 30 × จำนวนวันตั้งแต่วันเริ่มงานถึงสิ้นเดือน</small></label>
    <label class="row" style="gap:8px;margin:2px 0 12px;font-size:14px;cursor:pointer"><input type="checkbox" id="pyS" style="width:auto" ${p.sso?'checked':''}> หักประกันสังคม (${ssoCfg().rate}% สูงสุด ฿${money(ssoCfg().cap)})</label>
    <h3 style="margin:4px 0 8px">รายการเพิ่ม / หัก เฉพาะเดือนนี้</h3><div class="grid g2">
     ${f('pyB','โบนัส / ค่าคอม',sl.bonus)}${f('pyA','เบี้ยขยัน / ค่าอื่นๆ',sl.allow)}
@@ -722,7 +722,7 @@ function payForm(uid){const mo=ui.payMo,u=U(uid),p=PR()[uid]||{},sl=slipOf(mo,ui
   const tg=()=>{const t=val('pyT');document.getElementById('pyShW').style.display=t==='shift'?'':'none';document.getElementById('pyDW').style.display=t==='shift'||t==='hourly'?'':'none'};document.getElementById('pyT').onchange=tg;tg();
   document.getElementById('pyOk').onclick=()=>{const r=+val('pyR');if(!(r>0))return toast('ใส่อัตราค่าจ้าง');
     const days=[...document.querySelectorAll('#pyDays .dRow')].map(e=>({date:e.querySelector('.dD').value,hrs:+e.querySelector('.dH').value||0,note:e.querySelector('.dN').value.trim()})).filter(d=>d.date&&d.date.startsWith(mo));
-    S.payroll=S.payroll||{};S.payroll[uid]={...(S.payroll[uid]||{}),type:val('pyT'),rate:r,otx:+val('pyO')||1.5,sso:document.getElementById('pyS').checked,start:val('pyD')||null,shiftH:+val('pyH')||2};
+    S.payroll=S.payroll||{};S.payroll[uid]={...(S.payroll[uid]||{}),type:val('pyT'),rate:r,otx:+val('pyO')||1.5,sso:document.getElementById('pyS').checked,start:val('pyD')||null,startHalf:document.getElementById('pyDH').checked,shiftH:+val('pyH')||2};
     const paid=document.getElementById('pyP').checked;
     setSlip(mo,uid,{bonus:+val('pyB')||0,allow:+val('pyA')||0,unpaid:+val('pyU')||0,adv:+val('pyV')||0,other:+val('pyX')||0,note:val('pyN').trim(),days,paid,paidAt:paid?(sl.paidAt||today()):null});
     save();closeModal();toast('บันทึกเงินเดือน '+u.name+' แล้ว');rerender()}}
@@ -760,39 +760,66 @@ function printPick(){const mo=ui.payMo,L=S.users.filter(u=>u.role==='staff'&&pay
    <label class="list-item" style="cursor:pointer"><input type="radio" name="ppF" value="slip" style="width:auto"><div class="sp"><b>สลิปเงินเดือนแบบย่อ</b><div class="muted" style="font-size:12px">ครึ่งหน้า A4 · รายได้/รายการหัก + ยอดสุทธิ</div></div></label>
    <div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">ยกเลิก</button><button class="btn p" onclick="const u=[...document.querySelectorAll('.ppU:checked')].map(e=>e.value);if(!u.length)return toast('เลือกพนักงานอย่างน้อย 1 คน');payPrint(u,document.querySelector('[name=ppF]:checked').value);closeModal()">พิมพ์</button></div>`)}
 function payDoc(mo,uid,fmt){const c=payCalc(mo,uid),u=U(uid);if(!c)return '';const M=n=>(+n).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2}),p=c.p;
-  const L=(a,b,h)=>b?`<tr><td>${a}${h?`<div class="m s">${h}</div>`:''}</td><td class="n">${M(b)}</td></tr>`:'';
-  const pt=p.type==='shift'||p.type==='hourly';
-  const baseLbl=p.type==='monthly'?(c.proDays!=null?`เงินเดือน (${c.proDays} วัน ตั้งแต่ ${thDate(p.start)})`:'เงินเดือน'):p.type==='daily'?`ค่าแรงรายวัน (${c.days} วัน)`:`ค่าจ้าง ${num(c.payH)} ชม.`;
-  const baseHow=p.type==='monthly'?(c.proDays!=null?`${money(p.rate)} ÷ 30 × ${c.proDays}`:''):p.type==='daily'?`${money(p.rate)} × ${c.days} วัน`:`${num(c.payH)} ชม. × ${M(p.rate)} บาท`;
-  const inc=c.base+c.otPay+c.bonus+c.allow,ded=c.unpaid+c.ssoAmt+c.adv+c.other;
-  const info=`<div class="info"><div><span class="m">พนักงาน</span><br><b>${esc(u.fullName||u.name)}</b>${u.fullName?` (${esc(u.name)})`:''} · ${esc(u.pos||'')}</div><div><span class="m">รูปแบบ</span><br><b>${TYPE_TH[p.type]}</b>${p.type==='shift'?` · กะ ${p.shiftH||2} ชม./วัน`:''}</div><div><span class="m">อัตรา</span><br><b>${M(p.rate)} ${p.type==='monthly'?'บาท/เดือน':p.type==='daily'?'บาท/วัน':'บาท/ชม.'}</b></div>${p.start?`<div><span class="m">วันเริ่มงาน</span><br><b>${thDate(p.start)}</b></div>`:''}</div>`;
-  const money2=`<div class="g"><div><table><tr><th>รายได้</th><th class="n">บาท</th></tr>${L(baseLbl,c.base,fmt==='full'?baseHow:'')}${L(`ค่าล่วงเวลา (OT ${num(c.otH)} ชม.)`,c.otPay,fmt==='full'?`${M(c.hourly)} × ${p.otx||1.5} เท่า = ${M(c.otRate)} บาท/ชม.`:'')}${L('โบนัส / ค่าคอม',c.bonus)}${L('เบี้ยขยัน / ค่าอื่นๆ',c.allow)}<tr class="tot"><td>รวมรายได้</td><td class="n">${M(inc)}</td></tr></table></div>
-    <div><table><tr><th>รายการหัก</th><th class="n">บาท</th></tr>${L('หักขาดงาน / ลาไม่รับค่าจ้าง',c.unpaid)}${L('ประกันสังคม',c.ssoAmt)}${L('เบิกล่วงหน้า',c.adv)}${L('หักอื่นๆ',c.other)}${ded?'':'<tr><td>—</td><td class="n">0.00</td></tr>'}<tr class="tot"><td>รวมรายการหัก</td><td class="n">${M(ded)}</td></tr></table></div></div>
-   <div class="net"><span>เงินได้สุทธิ</span><b>฿ ${M(c.net)}</b></div><div class="m" style="text-align:right;margin-top:-4px">(${bahtText(c.net)})</div>`;
+  const pt=p.type==='shift'||p.type==='hourly',full=fmt==='full';
+  const L=(a,b,h)=>b?`<div class="li"><div><div>${a}</div>${h?`<div class="hw">${h}</div>`:''}</div><div class="am">${M(b)}</div></div>`:'';
+  const baseLbl=p.type==='monthly'?(c.proDays!=null?`เงินเดือน ${c.proDays} วัน`:'เงินเดือน'):p.type==='daily'?`ค่าแรงรายวัน ${c.days} วัน`:`ค่าจ้าง ${num(c.payH)} ชั่วโมง`;
+  const baseHow=p.type==='monthly'?(c.proDays!=null?`${money(p.rate)} ÷ 30 × ${c.proDays} วัน (เริ่ม ${thDate(p.start)}${p.startHalf?' ครึ่งวัน':''})`:''):p.type==='daily'?`${money(p.rate)} × ${c.days} วัน`:`${num(c.payH)} ชม. × ${M(p.rate)} บาท`;
+  const inc=c.base+c.otPay+c.bonus+c.allow,ded=c.unpaid+c.ssoAmt+c.adv+c.other,docNo='PS-'+mo.replace('-','')+'-'+uid.toUpperCase();
+  const kv=(k,v)=>`<div class="kv"><span>${k}</span><b>${v}</b></div>`;
   let detail='';
-  if(fmt==='full'){const R=c.dayRows;
-    if(pt)detail=`<h3>รายละเอียดชั่วโมงรายวัน</h3><table><tr><th>วันที่</th><th>เข้า</th><th>ออก</th>${p.type==='shift'?'<th class="n">ตามกะ</th><th class="n">เกินกะ</th>':''}<th class="n">ชม.ที่จ่าย</th><th class="n">บาท</th><th>หมายเหตุ</th></tr>
-      ${R.map(d=>`<tr><td>${thDay(d.date)}</td><td>${d.man?'—':d.in}</td><td>${d.man?'—':d.out}</td>${p.type==='shift'?`<td class="n">${num(d.sh)}</td><td class="n">${d.extra?num(d.extra):'—'}</td>`:''}<td class="n"><b>${num(d.hrs)}</b></td><td class="n">${M(d.amt)}</td><td class="s">${esc(d.note)}</td></tr>`).join('')}
-      <tr class="tot"><td colspan="${p.type==='shift'?5:3}">รวม ${c.days} วัน</td><td class="n">${num(c.payH+c.otH)}</td><td class="n">${M(c.base+c.otPay)}</td><td></td></tr></table>
-      <div class="note">${p.type==='shift'?`จ่ายตามกะวันละ ${p.shiftH||2} ชม. ทุกวันที่มาทำงาน · เวลาที่อยู่เกินกะนับเพิ่มทุก 30 นาที ปัดลง · `:'คิดตามเวลาเข้า–ออกจริง (หักพักเมื่อเกิน 5 ชม.) · '}ส่วนที่เกิน 8 ชม./วัน คิดเป็น OT ${p.otx||1.5} เท่า</div>`;
-    else{const ot=R.filter(d=>d.ot>0);detail=ot.length?`<h3>รายละเอียด OT ที่อนุมัติ</h3><table style="width:70%"><tr><th>วันที่</th><th>เข้า</th><th>ออก</th><th class="n">OT (ชม.)</th></tr>${ot.map(d=>`<tr><td>${thDay(d.date)}</td><td>${d.in}</td><td>${d.out}</td><td class="n">${num(d.ot)}</td></tr>`).join('')}<tr class="tot"><td colspan="3">รวม</td><td class="n">${num(c.otH)}</td></tr></table>
-      <div class="note">OT นับเฉพาะชั่วโมงที่เจ้าของอนุมัติ · ค่าจ้างต่อชั่วโมง = เงินเดือน ÷ 30 ÷ 8</div>`:''}}
-  return `<section class="${fmt}"><div class="top"><div class="b">OHA<small>ARTISAN BREAD</small></div><div style="text-align:right"><b style="font-size:17px">${fmt==='full'?'ใบจ่ายค่าจ้าง':'สลิปเงินเดือน'}</b><div class="m">งวด ${thMonth(mo)}</div></div></div>
-   ${info}${money2}${detail}<div class="m s" style="margin-top:8px">วันทำงาน ${c.days} วัน · ${c.sl.paid?'จ่ายแล้ว '+(c.sl.paidAt?thDate(c.sl.paidAt):''):'วันที่จ่าย ......../......../........'}${c.sl.note?' · '+esc(c.sl.note):''}</div>
-   ${signBlock(u)}</section>`}
-function signBlock(u){const py=payerOf();return `<div class="sign"><div><div class="sg">${py.sig?`<img src="${py.sig}">`:''}</div><div class="ln">ผู้จ่ายเงิน${py.name?`<br>(${esc(py.name)})`:''}</div></div><div><div class="sg"></div><div class="ln">ผู้รับเงิน<br>(${esc(u.fullName||u.name)})</div></div></div>`}
+  if(full){const R=c.dayRows;
+    if(pt)detail=`<div class="sec"><div class="st">รายละเอียดชั่วโมงทำงาน</div><table><thead><tr><th>วันที่</th><th>เข้า</th><th>ออก</th>${p.type==='shift'?'<th class="n">ตามกะ</th><th class="n">เกินกะ</th>':''}<th class="n">ชม.ที่จ่าย</th><th class="n">บาท</th><th>หมายเหตุ</th></tr></thead><tbody>
+      ${R.map(d=>`<tr><td>${thDay(d.date)}</td><td>${d.man?'—':d.in}</td><td>${d.man?'—':d.out}</td>${p.type==='shift'?`<td class="n">${num(d.sh)}</td><td class="n">${d.extra?num(d.extra):'—'}</td>`:''}<td class="n b">${num(d.hrs)}</td><td class="n">${M(d.amt)}</td><td class="nt">${esc(d.note)}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><td colspan="${p.type==='shift'?5:3}">รวม ${c.days} วัน</td><td class="n">${num(c.payH+c.otH)}</td><td class="n">${M(c.base+c.otPay)}</td><td></td></tr></tfoot></table>
+      <div class="rule">${p.type==='shift'?`จ่ายตามกะวันละ ${p.shiftH||2} ชม. ทุกวันที่มาทำงาน · เวลาที่อยู่เกินกะนับเพิ่มทุก 30 นาที (ปัดลง)`:'คิดตามเวลาเข้า–ออกจริง (หักพัก 1 ชม. เมื่ออยู่เกิน 5 ชม.)'} · ส่วนที่เกิน 8 ชม./วัน คิดเป็น OT ${p.otx||1.5} เท่า</div></div>`;
+    else{const ot=R.filter(d=>d.ot>0);detail=ot.length?`<div class="sec"><div class="st">รายละเอียดการทำงานล่วงเวลา (OT)</div><table class="w70"><thead><tr><th>วันที่</th><th>เข้า</th><th>ออก</th><th class="n">OT (ชม.)</th><th class="n">บาท</th></tr></thead><tbody>${ot.map(d=>`<tr><td>${thDay(d.date)}</td><td>${d.in}</td><td>${d.out}</td><td class="n b">${num(d.ot)}</td><td class="n">${M(d.ot*c.otRate)}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><td colspan="3">รวม</td><td class="n">${num(c.otH)}</td><td class="n">${M(c.otPay)}</td></tr></tfoot></table>
+      <div class="rule">เวลาทำงานปกติ 8 ชม. + พัก 1 ชม./วัน · OT นับเฉพาะชั่วโมงที่เจ้าของอนุมัติ ปัดลงทุก 30 นาที · ค่าจ้างต่อชั่วโมง = ${money(p.rate)} ÷ 30 ÷ 8 = ${M(c.hourly)} บาท</div></div>`:''}}
+  return `<section class="doc ${fmt}">
+   <header><div class="brand"><div class="logo">OHA</div><div class="sub">ARTISAN BREAD</div></div>
+    <div class="ttl"><div class="th">${full?'ใบจ่ายค่าจ้าง':'สลิปเงินเดือน'}</div><div class="en">${full?'PAYMENT VOUCHER':'PAYSLIP'}</div><div class="meta">งวด ${thMonth(mo)} · เลขที่ ${docNo}</div></div></header>
+   <div class="emp"><div class="who"><span>พนักงาน</span><b>${esc(u.fullName||u.name)}</b><i>${u.fullName?esc(u.name)+' · ':''}${esc(u.pos||'')}</i></div>
+    ${kv('รูปแบบค่าจ้าง',TYPE_TH[p.type]+(p.type==='shift'?` · ${p.shiftH||2} ชม./วัน`:''))}${kv('อัตรา',M(p.rate)+(p.type==='monthly'?' /เดือน':p.type==='daily'?' /วัน':' /ชม.'))}${kv(p.start?'วันเริ่มงาน':'วันทำงาน',p.start?thDate(p.start):c.days+' วัน')}</div>
+   <div class="cols"><div class="col"><div class="ch inc">รายได้ <span>EARNINGS</span></div>${L(baseLbl,c.base,full?baseHow:'')}${L(`ค่าล่วงเวลา ${num(c.otH)} ชม.`,c.otPay,full?`${M(c.hourly)} × ${p.otx||1.5} เท่า = ${M(c.otRate)} บาท/ชม.`:'')}${L('โบนัส / ค่าคอมมิชชั่น',c.bonus)}${L('เบี้ยขยัน / ค่าอื่นๆ',c.allow)}<div class="sum"><span>รวมรายได้</span><b>${M(inc)}</b></div></div>
+    <div class="col"><div class="ch ded">รายการหัก <span>DEDUCTIONS</span></div>${L('หักขาดงาน / ลาไม่รับค่าจ้าง',c.unpaid)}${L('ประกันสังคม',c.ssoAmt)}${L('เบิกล่วงหน้า',c.adv)}${L('หักอื่นๆ',c.other)}${ded?'':'<div class="li none"><div>ไม่มีรายการหัก</div><div class="am">0.00</div></div>'}<div class="sum"><span>รวมรายการหัก</span><b>${M(ded)}</b></div></div></div>
+   <div class="net"><div><div class="nl">เงินได้สุทธิ</div><div class="nw">(${bahtText(c.net)})</div></div><div class="nv"><small>฿</small>${M(c.net)}</div></div>
+   ${detail}
+   <div class="foot"><div class="paid">${c.sl.paid?`<span class="ok">✓ จ่ายแล้ว</span> ${c.sl.paidAt?thDate(c.sl.paidAt):''}`:'วันที่จ่าย ......../......../........'}${c.sl.note?`<div class="nt">หมายเหตุ: ${esc(c.sl.note)}</div>`:''}</div>${signBlock(u)}</div>
+  </section>`}
+function signBlock(u){const py=payerOf();return `<div class="sign"><div><div class="sg">${py.sig?`<img src="${py.sig}">`:''}</div><div class="ln">ผู้จ่ายเงิน</div><div class="nm">${py.name?esc(py.name):'&nbsp;'}</div></div><div><div class="sg"></div><div class="ln">ผู้รับเงิน</div><div class="nm">${esc(u.fullName||u.name)}</div></div></div>`}
+const PAY_CSS=`@page{size:A4;margin:11mm}
+*{box-sizing:border-box}body{font-family:'IBM Plex Sans Thai','Noto Sans Thai','Leelawadee UI',Tahoma,sans-serif;color:#2b2622;font-size:11.5px;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.doc{position:relative;border:1px solid #E6E1DB;border-radius:14px;overflow:hidden;background:#fff;page-break-after:always;margin:0 auto 14px;max-width:190mm}.doc:last-child{page-break-after:auto}
+.doc.slip{page-break-after:auto;page-break-inside:avoid;margin-bottom:6mm}.doc.slip:nth-of-type(2n){page-break-after:always}
+header{display:flex;justify-content:space-between;align-items:center;padding:16px 22px 14px;background:#F6F1E8;border-bottom:3px solid #C6644A}
+.logo{font-family:'Jost',sans-serif;font-weight:300;font-size:30px;letter-spacing:12px;color:#C6644A;line-height:1}.sub{font-family:'Jost',sans-serif;font-size:7.5px;letter-spacing:4.2px;color:#7B846E;margin-top:5px}
+.ttl{text-align:right}.ttl .th{font-size:19px;font-weight:600;line-height:1.1}.ttl .en{font-family:'Jost',sans-serif;font-size:9px;letter-spacing:3px;color:#C6644A;margin-top:3px}.ttl .meta{font-size:10px;color:#7a716a;margin-top:4px}
+.emp{display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr;margin:14px 22px 0;border:1px solid #E6E1DB;border-radius:10px;overflow:hidden}
+.emp>div{padding:8px 12px;border-right:1px solid #E6E1DB;display:flex;flex-direction:column;gap:2px}.emp>div:last-child{border-right:0}
+.emp span{font-size:9.5px;color:#7a716a;letter-spacing:.3px}.emp b{font-size:12px;font-weight:600}.emp .who b{font-size:14px}.emp i{font-style:normal;font-size:10px;color:#7B846E}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 22px 0}.col{border:1px solid #E6E1DB;border-radius:10px;padding:0 12px 8px}
+.ch{font-weight:600;font-size:12px;padding:9px 0 7px;border-bottom:1.5px solid;display:flex;justify-content:space-between;align-items:baseline}.ch span{font-family:'Jost',sans-serif;font-size:8.5px;letter-spacing:2px;font-weight:400}
+.ch.inc{color:#5f6854;border-color:#7B846E}.ch.ded{color:#a8503a;border-color:#C6644A}
+.li{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px dotted #E6E1DB}.li .hw{font-size:9.5px;color:#9a918a;margin-top:1px}.li .am{font-variant-numeric:tabular-nums;white-space:nowrap}.li.none{color:#9a918a}
+.sum{display:flex;justify-content:space-between;padding:8px 0 0;font-size:12px}.sum b{font-variant-numeric:tabular-nums}
+.net{display:flex;justify-content:space-between;align-items:center;margin:14px 22px 0;padding:14px 20px;border-radius:12px;background:#C6644A;color:#fff}
+.nl{font-size:14px;font-weight:600}.nw{font-size:10px;opacity:.92;margin-top:2px}.nv{font-family:'Jost',sans-serif;font-size:28px;font-weight:500;letter-spacing:.5px;font-variant-numeric:tabular-nums;white-space:nowrap}.nv small{font-size:16px;margin-right:4px;opacity:.85}
+.sec{margin:16px 22px 0}.st{font-size:12px;font-weight:600;margin-bottom:6px;padding-left:8px;border-left:3px solid #7B846E}
+table{width:100%;border-collapse:collapse;font-size:10.5px}table.w70{width:72%}th{text-align:left;font-weight:500;color:#7a716a;font-size:9.5px;padding:5px 6px;border-bottom:1.5px solid #2b2622}
+td{padding:4.5px 6px;border-bottom:1px solid #F0ECE6;white-space:nowrap}tbody tr:nth-child(even) td{background:#FBF8F3}.n{text-align:right;font-variant-numeric:tabular-nums}td.b{font-weight:600;color:#a8503a}td.nt{white-space:normal;color:#7a716a;font-size:9.5px}
+tfoot td{font-weight:600;border-top:1.5px solid #2b2622;border-bottom:0;background:none!important}
+.rule{font-size:9.5px;color:#7a716a;margin-top:6px;line-height:1.55}
+.foot{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;margin:18px 22px 18px}.paid{font-size:10.5px;color:#7a716a;flex:1}.paid .ok{color:#5f6854;font-weight:600}.paid .nt{margin-top:4px}
+.sign{display:flex;gap:26px}.sign>div{width:150px;text-align:center}.sg{height:46px;display:flex;align-items:flex-end;justify-content:center}.sg img{max-height:46px;max-width:100%;mix-blend-mode:multiply}
+.ln{border-top:1px solid #2b2622;padding-top:4px;font-size:10px;color:#7a716a}.nm{font-size:10.5px;font-weight:500;margin-top:1px}
+.doc.slip .emp,.doc.slip .cols,.doc.slip .net{margin-top:10px}.doc.slip header{padding:12px 20px}.doc.slip .foot{margin:12px 22px 14px}
+.bar{position:sticky;top:0;background:#fff;padding:10px;border-bottom:1px solid #ddd;text-align:center;margin-bottom:14px;z-index:2}.bar button{font:inherit;padding:8px 20px;border-radius:999px;border:0;background:#C6644A;color:#fff;cursor:pointer}
+@media screen{body{background:#F6F1E8;padding-bottom:20px}.doc{box-shadow:0 2px 14px rgba(0,0,0,.06)}}
+@media print{.bar{display:none}.doc{box-shadow:none;max-width:none}}`;
 function payPrint(uids,fmt){const mo=ui.payMo,docs=uids.map(id=>payDoc(mo,id,fmt)).filter(Boolean);if(!docs.length)return;
-  const html=`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>${fmt==='full'?'ใบจ่ายค่าจ้าง':'สลิปเงินเดือน'} ${mo}</title><style>
-  @page{size:A4;margin:12mm}body{font-family:'Noto Sans Thai','Sarabun','Leelawadee UI',Tahoma,sans-serif;color:#2b2622;font-size:12px;margin:0}
-  section{page-break-after:always}section:last-child{page-break-after:auto}section.slip{height:132mm;page-break-after:auto;border-bottom:1px dashed #bbb;margin-bottom:8mm;padding-bottom:4mm;overflow:hidden}section.slip:nth-of-type(2n){page-break-after:always}
-  .top{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #C6644A;padding-bottom:6px;margin-bottom:10px}.b{color:#C6644A;font-size:20px;letter-spacing:5px;font-weight:700}.b small{display:block;font-size:8px;letter-spacing:3px;color:#7B846E}
-  .info{display:flex;gap:8px;margin-bottom:10px}.info>div{flex:1;background:#F6F1E8;border-radius:8px;padding:6px 10px;font-size:11.5px}
-  .g{display:flex;gap:14px}.g>div{flex:1}table{width:100%;border-collapse:collapse}th{text-align:left;background:#E6E1DB;padding:5px 6px;font-size:11px}td{padding:4px 6px;border-bottom:1px solid #eee}.n{text-align:right}tr.tot td{font-weight:700;border-top:1.5px solid #2b2622}
-  .net{margin-top:10px;background:#F6F1E8;border-radius:8px;padding:9px 14px;display:flex;justify-content:space-between;font-size:16px;font-weight:700}.net b{color:#C6644A}
-  h3{font-size:12.5px;margin:14px 0 5px}.note{font-size:10.5px;color:#5c5650;background:#F6F1E8;border-radius:6px;padding:6px 10px;margin-top:6px}
-  .m{color:#7a716a}.s{font-size:10.5px}.sign{display:flex;justify-content:space-between;margin-top:18px}.sign>div{width:40%;text-align:center}.sg{height:52px;display:flex;align-items:flex-end;justify-content:center}.sg img{max-height:50px;max-width:100%;mix-blend-mode:multiply}.ln{border-top:1px solid #999;padding-top:4px;font-size:11px;line-height:1.5}
-  .bar{position:sticky;top:0;background:#fff;padding:10px;border-bottom:1px solid #ddd;text-align:center;margin-bottom:10px}.bar button{font:inherit;padding:8px 18px;border-radius:8px;border:0;background:#C6644A;color:#fff;cursor:pointer}
-  @media print{.bar{display:none}}</style></head><body><div class="bar"><button onclick="print()">🖨 พิมพ์ / บันทึก PDF</button></div>${docs.join('')}<script>onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`;
+  const html=`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>${fmt==='full'?'ใบจ่ายค่าจ้าง':'สลิปเงินเดือน'} ${mo}</title>
+  <link href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500&family=IBM+Plex+Sans+Thai:wght@300;400;500;600&display=swap" rel="stylesheet"><style>${PAY_CSS}</style></head>
+  <body><div class="bar"><button onclick="print()">🖨 พิมพ์ / บันทึก PDF</button></div>${docs.join('')}<script>(document.fonts?document.fonts.ready:Promise.resolve()).then(()=>setTimeout(()=>print(),300))<\/script></body></html>`;
   const w=window.open('','_blank');if(!w)return toast('เบราว์เซอร์บล็อกหน้าต่างใหม่ — อนุญาต pop-up แล้วลองอีกครั้ง');w.document.write(html);w.document.close()}
 function paySlip(uid){payPrint([uid],'slip')}
 
