@@ -63,6 +63,19 @@ main{margin-left:236px;padding:28px 32px 60px;max-width:1280px}
 .grid{display:grid;gap:16px}
 .g4{grid-template-columns:repeat(4,1fr)} .g3{grid-template-columns:repeat(3,1fr)} .g2{grid-template-columns:repeat(2,1fr)}
 .g21{grid-template-columns:2fr 1fr}
+.ds-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:10px}
+.ds-c{border:1.5px solid var(--line);border-radius:14px;padding:10px;background:#fff;display:flex;flex-direction:column;gap:8px;transition:.12s}
+.ds-c.on{border-color:var(--terra);background:#fdf3ef}
+.ds-top{display:flex;gap:10px;align-items:center;cursor:pointer;user-select:none}.ds-top img,.ds-top .ph{flex:none}
+.ds-nm{font-weight:600;font-size:14px;line-height:1.25}.ds-pr{font-size:12px;color:var(--muted)}.ds-pr.z{color:#b4532a;font-weight:600}
+.ds-st{display:flex;align-items:center;gap:6px}.ds-st button{width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--cream,#f6f1ea);font-size:20px;line-height:1;cursor:pointer;flex:none}
+.ds-st button.pl{background:var(--terra);color:#fff;border-color:var(--terra)}
+.ds-st input{flex:1;min-width:0;height:40px;text-align:center;font-size:17px;font-weight:600;padding:0 4px}
+.ds-am{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted)}.ds-am input{flex:1;min-width:0;height:34px;text-align:right}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}.seg button{border:0;background:#fff;padding:7px 12px;font:inherit;font-size:13px;cursor:pointer}.seg button.on{background:var(--terra);color:#fff}
+.ds-side{position:sticky;top:12px}.ds-fill{font-size:12px;padding:2px 8px;margin-left:6px}
+@media(max-width:600px){.ds-grid{grid-template-columns:repeat(2,1fr);gap:8px}.ds-c{padding:8px}.ds-nm{font-size:13px}.ds-st button{width:36px;height:36px}}
+
 .kpi .lb{font-size:13px;color:var(--ink2)}
 .kpi .v{font-family:Jost;font-size:30px;font-weight:500;letter-spacing:-.01em;line-height:1.2;margin:4px 0 2px}
 .kpi .v small{font-size:15px;color:var(--muted);font-weight:400}
@@ -1643,15 +1656,22 @@ VIEWS.dsum=()=>{const own=isOwner(),t=today(),d=own?(ui.dsDate||t):t,s=S.sales.f
    ${ui.dsDraft&&ui.dsDraft.dirty?'<span class="pill terra">มีการแก้ไขที่ยังไม่บันทึก</span>':''}</div>
   <div class="grid g21">
    <div class="card"><h3>ขายได้ (รายสินค้า)<span class="r">รวม <b class="en" id="dsIT">฿${money(it)}</b></span></h3>
-    <div class="tbl"><table><tr><th>สินค้า</th><th class="n" style="width:110px">จำนวน (ชิ้น)</th><th class="n" style="width:130px">ยอดเงิน (บาท)</th></tr>
-    ${GA().map(g=>`<tr><td><div class="row" style="gap:10px;flex-wrap:nowrap">${thumb(g,32)}<div><b>${esc(g.name)}</b><div style="font-size:12px;color:var(--muted)">฿${money(g.price)}</div></div></div></td>
-      <td><input type="number" min="0" value="${D.qty[g.id]??''}" style="text-align:right" oninput="dsSet('qty','${g.id}',this.value)"></td>
-      <td><input type="number" min="0" step="any" value="${D.amt[g.id]??''}" placeholder="${D.qty[g.id]?money(D.qty[g.id]*g.price):''}" style="text-align:right" oninput="dsSet('amt','${g.id}',this.value)"></td></tr>`).join('')}
-    ${D.others.map((o,i)=>`<tr><td><input value="${esc(o.name)}" placeholder="ชื่อรายการ (เช่น เครื่องดื่ม)" oninput="ui.dsDraft.others[${i}].name=this.value;ui.dsDraft.dirty=1"></td><td><input type="number" min="0" value="${o.qty??''}" style="text-align:right" oninput="ui.dsDraft.others[${i}].qty=this.value;ui.dsDraft.dirty=1"></td><td class="row" style="flex-wrap:nowrap;gap:4px"><input type="number" min="0" step="any" value="${o.amount??''}" style="text-align:right" oninput="ui.dsDraft.others[${i}].amount=this.value;dsTot()"><button class="btn sm g" onclick="ui.dsDraft.others.splice(${i},1);rerender()">✕</button></td></tr>`).join('')}
-    </table></div><button class="btn sm" style="margin-top:8px" onclick="dsDraftFor('${d}').others.push({name:'',qty:'',amount:''});rerender()">+ รายการอื่น (ที่ไม่ใช่ขนมในเมนู)</button>
-    <div class="hint">ช่อง “ยอดเงิน” เว้นว่างได้ — ระบบใช้ จำนวน × ราคาขาย · ถ้ามีส่วนลด ใส่ยอดจริงจาก POS</div></div>
-   <div class="grid" style="align-content:start"><div class="card"><h3>ยอดเงินตามช่องทาง</h3>
-    ${PAYF.map(([k,n])=>`<label class="f"><span>${n}</span><input type="number" min="0" step="any" value="${D.pay[k]??''}" oninput="ui.dsDraft.pay['${k}']=this.value;dsTot()"></label>`).join('')}
+    <div class="row mb" style="gap:8px;flex-wrap:wrap"><div class="seg">${[['card','🟫 แบบการ์ด'],['table','☰ แบบตาราง']].map(([k,n])=>`<button class="${(ui.dsMode||'card')===k?'on':''}" onclick="ui.dsMode='${k}';rerender()">${n}</button>`).join('')}</div>
+     <label class="row" style="gap:6px;font-size:13px;cursor:pointer"><input type="checkbox" ${ui.dsAmt?'checked':''} onchange="ui.dsAmt=this.checked;rerender()" style="width:auto"> แก้ยอดเงินเอง (มีส่วนลด)</label>
+     <span id="dsCnt" class="pill" style="margin-left:auto">${dsCnt(D)}</span></div>
+    ${(ui.dsMode||'card')==='card'?`<div class="ds-grid">${GA().map(g=>{const q=+D.qty[g.id]||0,z=!g.price,am=ui.dsAmt||z||(D.amt[g.id]!==''&&D.amt[g.id]!=null);return `<div class="ds-c${q?' on':''}" id="dsc_${g.id}">
+      <div class="ds-top" onclick="dsStep('${g.id}',1)" title="แตะเพื่อ +1">${thumb(g,46)}<div><div class="ds-nm">${esc(g.name)}</div><div class="ds-pr${z?' z':''}">${z?'ยังไม่ตั้งราคา — ใส่ยอดเงิน':'฿'+money(g.price)}</div></div></div>
+      <div class="ds-st"><button onclick="dsStep('${g.id}',-1)">−</button><input type="number" inputmode="numeric" min="0" id="dsq_${g.id}" value="${D.qty[g.id]??''}" placeholder="0" onfocus="this.select()" oninput="dsSet('qty','${g.id}',this.value)" onkeydown="dsNext(event,this)"><button class="pl" onclick="dsStep('${g.id}',1)">+</button></div>
+      ${am?`<div class="ds-am">฿<input type="number" min="0" step="any" id="dsa_${g.id}" value="${D.amt[g.id]??''}" placeholder="${q&&g.price?money(q*g.price):'ยอดเงิน'}" oninput="dsSet('amt','${g.id}',this.value)" onkeydown="dsNext(event,this)"></div>`:''}</div>`}).join('')}</div>`
+    :`<div class="tbl"><table><tr><th>สินค้า</th><th class="n" style="width:110px">จำนวน (ชิ้น)</th>${ui.dsAmt?'<th class="n" style="width:130px">ยอดเงิน (บาท)</th>':''}</tr>
+    ${GA().map(g=>`<tr><td><div class="row" style="gap:10px;flex-wrap:nowrap">${thumb(g,28)}<div><b>${esc(g.name)}</b> <span style="font-size:12px;color:var(--muted)">฿${money(g.price)}</span></div></div></td>
+      <td><input type="number" inputmode="numeric" min="0" id="dsq_${g.id}" value="${D.qty[g.id]??''}" style="text-align:right" onfocus="this.select()" oninput="dsSet('qty','${g.id}',this.value)" onkeydown="dsNext(event,this)"></td>
+      ${ui.dsAmt?`<td><input type="number" min="0" step="any" value="${D.amt[g.id]??''}" placeholder="${D.qty[g.id]?money(D.qty[g.id]*g.price):''}" style="text-align:right" oninput="dsSet('amt','${g.id}',this.value)"></td>`:''}</tr>`).join('')}</table></div>`}
+    ${D.others.length?`<div class="tbl" style="margin-top:10px"><table>${D.others.map((o,i)=>`<tr><td><input value="${esc(o.name)}" placeholder="ชื่อรายการ (เช่น เครื่องดื่ม)" oninput="ui.dsDraft.others[${i}].name=this.value;ui.dsDraft.dirty=1"></td><td style="width:90px"><input type="number" min="0" value="${o.qty??''}" placeholder="ชิ้น" style="text-align:right" oninput="ui.dsDraft.others[${i}].qty=this.value;ui.dsDraft.dirty=1"></td><td class="row" style="flex-wrap:nowrap;gap:4px;width:150px"><input type="number" min="0" step="any" value="${o.amount??''}" placeholder="บาท" style="text-align:right" oninput="ui.dsDraft.others[${i}].amount=this.value;dsTot()"><button class="btn sm g" onclick="ui.dsDraft.others.splice(${i},1);rerender()">✕</button></td></tr>`).join('')}</table></div>`:''}
+    <button class="btn sm" style="margin-top:10px" onclick="dsDraftFor('${d}').others.push({name:'',qty:'',amount:''});rerender()">+ รายการอื่น (ที่ไม่ใช่ขนมในเมนู)</button>
+    <div class="hint">แตะรูปหรือปุ่ม + เพื่อเพิ่มทีละชิ้น · พิมพ์จำนวนแล้วกด Enter เพื่อไปช่องถัดไป · ยอดเงินคิดจาก จำนวน × ราคาให้อัตโนมัติ — ถ้ามีส่วนลดค่อยติ๊ก “แก้ยอดเงินเอง”</div></div>
+   <div class="grid ds-side" style="align-content:start"><div class="card"><h3>ยอดเงินตามช่องทาง</h3>
+    ${PAYF.map(([k,n])=>`<label class="f"><span>${n}<button type="button" class="btn sm g ds-fill" onclick="event.preventDefault();dsFill('${k}')">= ยอดที่เหลือ</button></span><input type="number" inputmode="decimal" min="0" step="any" id="dsp_${k}" value="${D.pay[k]??''}" onfocus="this.select()" oninput="ui.dsDraft.pay['${k}']=this.value;dsTot()"></label>`).join('')}
     <label class="f"><span>จำนวนบิล</span><input type="number" min="0" value="${D.bills??''}" oninput="ui.dsDraft.bills=this.value;ui.dsDraft.dirty=1"></label>
     <div id="dsChk">${dsChk(it,pt)}</div>
     <label class="f" style="margin-top:10px"><span>หมายเหตุ</span><input value="${esc(D.note||'')}" placeholder="เช่น ฝนตก, มีออเดอร์จัดเลี้ยง" oninput="ui.dsDraft.note=this.value;ui.dsDraft.dirty=1"></label>
@@ -1659,7 +1679,14 @@ VIEWS.dsum=()=>{const own=isOwner(),t=today(),d=own?(ui.dsDate||t):t,s=S.sales.f
   </div>`;
 };
 function dsSet(k,gid,v){const D=ui.dsDraft;D[k][gid]=v===''?'':+v;D.dirty=1;dsTot()}
-function dsTot(){const D=ui.dsDraft;D.dirty=1;const it=dsItemsTotal(D),pt=dsPayTotal(D);const a=document.getElementById('dsIT');if(a)a.textContent='฿'+money(it);const c=document.getElementById('dsChk');if(c)c.innerHTML=dsChk(it,pt)}
+const dsCnt=D=>{const n=GA().reduce((a,g)=>a+(+D.qty[g.id]||0),0)+D.others.reduce((a,o)=>a+(+o.qty||0),0);return n?`รวม ${n} ชิ้น`:'ยังไม่ได้ใส่'};
+function dsStep(gid,d){const D=ui.dsDraft,q=Math.max(0,(+D.qty[gid]||0)+d);D.qty[gid]=q||'';D.dirty=1;
+  const i=document.getElementById('dsq_'+gid);if(i)i.value=q||'';const c=document.getElementById('dsc_'+gid);if(c)c.classList.toggle('on',q>0);
+  const a=document.getElementById('dsa_'+gid),g=GA().find(x=>x.id===gid);if(a&&g&&g.price)a.placeholder=q?money(q*g.price):'ยอดเงิน';dsTot()}
+function dsNext(e,el){if(e.key!=='Enter')return;e.preventDefault();const L=[...document.querySelectorAll('[id^=dsq_],[id^=dsa_]')],i=L.indexOf(el);if(L[i+1])L[i+1].focus();else document.getElementById('dsp_cash')?.focus()}
+function dsFill(k){const D=ui.dsDraft,rest=dsItemsTotal(D)-PAYF.reduce((a,[x])=>a+(x===k?0:+D.pay[x]||0),0);if(rest<=0)return toast('ไม่มียอดที่เหลือ');
+  D.pay[k]=Math.round(rest*100)/100;const i=document.getElementById('dsp_'+k);if(i)i.value=D.pay[k];dsTot()}
+function dsTot(){const D=ui.dsDraft;D.dirty=1;const it=dsItemsTotal(D),pt=dsPayTotal(D);const n=document.getElementById('dsCnt');if(n)n.textContent=dsCnt(D);const a=document.getElementById('dsIT');if(a)a.textContent='฿'+money(it);const c=document.getElementById('dsChk');if(c)c.innerHTML=dsChk(it,pt)}
 function dsChk(it,pt){if(!pt)return `<div class="note">ยังไม่ได้แยกช่องทาง — ยอด ฿${money(it)} จะนับเป็น “ไม่ระบุช่องทาง”</div>`;const df=it-pt;
   return Math.abs(df)<1?`<div class="note" style="background:var(--good-l)">✓ ยอดรายสินค้าตรงกับยอดตามช่องทาง ฿${money(pt)}</div>`:`<div class="note" style="background:var(--warn-l)">⚠ ยอดรายสินค้า ฿${money(it)} ${df>0?'มากกว่า':'น้อยกว่า'}ยอดตามช่องทาง ฿${money(pt)} อยู่ ฿${money(Math.abs(df))} — ตรวจอีกครั้ง (บันทึกได้)</div>`}
 function saveDsum(d){const D=ui.dsDraft;if(!D||D.date!==d)return;
@@ -1674,19 +1701,19 @@ function saveDsum(d){const D=ui.dsDraft;if(!D||D.date!==d)return;
 
 /* ---------- นำเข้าไฟล์จากเครื่อง POS (Excel / CSV) ---------- */
 function loadXLSX(){return window.XLSX?Promise.resolve():new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=res;s.onerror=()=>rej(new Error('โหลดตัวอ่านไฟล์ไม่ได้ — ตรวจอินเทอร์เน็ต'));document.head.appendChild(s)})}
-const KW={name:['สินค้า','รายการ','ชื่อ','เมนู','item','product','name','menu','description'],qty:['จำนวน','qty','quantity','ชิ้น','หน่วย','count','sold'],amt:['ยอดขายสุทธิ','สุทธิ','ยอดเงิน','ยอดขาย','ยอดรวม','รวม','amount','total','net','sales','ราคารวม'],date:['วันที่','date','วัน']};
+const KW={bill:['เลขที่บิล','เลขบิล','เลขที่ใบเสร็จ','receipt','bill','order','invoice','บิล'],pay:['ช่องทางชำระ','วิธีชำระ','ประเภทการชำระ','ชำระ','payment','tender','pay'],name:['สินค้า','รายการ','ชื่อ','เมนู','item','product','name','menu','description'],qty:['จำนวน','qty','quantity','ชิ้น','หน่วย','count','sold'],amt:['ยอดขายสุทธิ','สุทธิ','ยอดเงิน','ยอดขาย','ยอดรวม','รวม','amount','total','net','sales','ราคารวม'],date:['วันที่','date','วัน']};
 const normN=s=>String(s||'').toLowerCase().replace(/[\s\-_().]/g,'');
 function importPOS(){modal(`<h2>📥 นำเข้าไฟล์จากเครื่อง POS</h2><p style="font-size:14px;color:var(--ink2);margin-bottom:12px;line-height:1.7">Export รายงาน <b>“ยอดขายตามสินค้า”</b> จากเครื่อง POS เป็นไฟล์ Excel (.xlsx) หรือ CSV แล้วเลือกไฟล์ที่นี่ ระบบจะจับคู่ชื่อสินค้าให้ และจำการจับคู่ไว้ใช้ครั้งหน้า</p>
   <label class="btn p" style="cursor:pointer;width:100%;padding:14px">เลือกไฟล์ (.xlsx / .xls / .csv)<input type="file" accept=".xlsx,.xls,.csv,text/csv" style="display:none" onchange="readPOS(this.files[0])"></label>
   <div class="row end" style="margin-top:14px"><button class="btn" onclick="closeModal()">ยกเลิก</button></div>`,560)}
-async function readPOS(file){if(!file)return;try{await loadXLSX();const buf=await file.arrayBuffer();const wb=XLSX.read(buf,{type:'array',cellDates:true});
+async function readPOS(file){if(!file)return;try{await loadXLSX();const csv=/\.(csv|txt)$/i.test(file.name)||/csv|text/.test(file.type);const wb=csv?XLSX.read((await file.text()).replace(/^\ufeff/,''),{type:'string',raw:true}):XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true});
   const ws=wb.Sheets[wb.SheetNames[0]];const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''}).filter(r=>r.some(c=>String(c).trim()!==''));
   if(!rows.length)return toast('ไฟล์ว่าง');
   let hr=0,best=-1;rows.slice(0,15).forEach((r,i)=>{const sc=r.reduce((a,c)=>a+(Object.values(KW).some(k=>k.some(w=>normN(c).includes(normN(w))))?1:0),0);if(sc>best){best=sc;hr=i}});
   const head=rows[hr].map((c,i)=>String(c).trim()||('คอลัมน์ '+(i+1)));const body=rows.slice(hr+1);
   const pick=k=>{for(const w of KW[k]){const i=head.findIndex(h=>normN(h).includes(normN(w)));if(i>=0)return i}return -1};
-  window._pos={file:file.name,head,body,map:{name:pick('name'),qty:pick('qty'),amt:pick('amt'),date:pick('date')}};
-  if(_pos.map.name<0)_pos.map.name=0;posMapUI()}catch(e){toast('อ่านไฟล์ไม่ได้: '+e.message)}}
+  window._pos={file:file.name,head,body,map:{name:pick('name'),qty:pick('qty'),amt:pick('amt'),date:pick('date'),bill:pick('bill'),pay:pick('pay')}};
+  const M=_pos.map;if(M.name<0||M.name===M.bill||M.name===M.pay)M.name=head.findIndex((h,i)=>i!==M.bill&&i!==M.pay&&i!==M.qty&&i!==M.amt&&i!==M.date);if(M.name<0)M.name=0;posMapUI()}catch(e){toast('อ่านไฟล์ไม่ได้: '+e.message)}}
 function parseDate(v){if(v instanceof Date)return ds(v);if(typeof v==='number'&&v>20000&&v<80000){const d=new Date(Math.round((v-25569)*864e5));return ds(new Date(d.getTime()+d.getTimezoneOffset()*6e4))}
   const s=String(v).trim();let m=s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);if(m){let y=+m[1];if(y>2400)y-=543;return y+'-'+pad(+m[2])+'-'+pad(+m[3])}
   m=s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/);if(m){let y=+m[3];if(y<100)y+=y>60?2500-543:2000;if(y>2400)y-=543;return y+'-'+pad(+m[2])+'-'+pad(+m[1])}return ''}
@@ -1695,20 +1722,26 @@ function posAgg(){const P=_pos,m=P.map,d=P.date;const g={};
   P.body.forEach(r=>{const n=String(r[m.name]||'').trim();if(!n)return;if(/^(รวม|ยอดรวม|total|grand|sum|subtotal)/i.test(n))return;
     if(m.date>=0&&d){const rd=parseDate(r[m.date]);if(rd&&rd!==d)return}
     const k=normN(n);g[k]=g[k]||{name:n,qty:0,amount:0};g[k].qty+=m.qty>=0?toNum(r[m.qty]):0;g[k].amount+=m.amt>=0?toNum(r[m.amt]):0});return Object.values(g)}
+const payKey=t=>{t=String(t||'').toLowerCase();if(/grab|line\s*man|lineman|shopee|panda|robinhood|delivery|เดลิ/.test(t))return 'delivery';if(/บัตร|card|visa|master|credit|edc/.test(t))return 'card';if(/โอน|qr|prompt|พร้อมเพย์|transfer|bank|scan/.test(t))return 'transfer';if(/สด|cash/.test(t))return 'cash';return ''};
+function posPay(){const P=_pos,m=P.map,d=P.date,pay={},bills=new Set();let rows=0;
+  P.body.forEach(r=>{if(m.date>=0&&d){const rd=parseDate(r[m.date]);if(rd&&rd!==d)return}const n=String(r[m.name]||'').trim();if(/^(รวม|ยอดรวม|total|grand|sum|subtotal)/i.test(n))return;
+    const b=m.bill>=0?String(r[m.bill]||'').trim():'';if(b)bills.add(b);rows++;
+    if(m.pay>=0&&m.amt>=0){const k=payKey(r[m.pay]);if(k)pay[k]=(pay[k]||0)+toNum(r[m.amt])}});
+  return {pay,bills:bills.size}}
 function autoMatch(n){const al=S.posAlias||{},k=normN(n);if(al[k])return al[k];const gs=GA();
   let g=gs.find(x=>normN(x.name)===k)||gs.find(x=>k.includes(normN(x.name)))||gs.find(x=>normN(x.name).includes(k)&&k.length>=4);return g?g.id:''}
 function posMapUI(){const P=_pos;if(!P.date){const ds0=P.map.date>=0?[...new Set(P.body.map(r=>parseDate(r[P.map.date])).filter(Boolean))].sort():[];P.dates=ds0;P.date=ds0.includes(ui.dsDate||today())?(ui.dsDate||today()):(ds0.length===1?ds0[0]:(ui.dsDate||today()))}
   const L=posAgg();P.rows=L.map(x=>({...x,gid:x.gid!==undefined?x.gid:autoMatch(x.name)}));
   const opt=(i,c)=>`<select onchange="_pos.map.${c}=+this.value;posMapUI()" style="width:auto"><option value="-1">— ไม่มี —</option>${P.head.map((h,j)=>`<option value="${j}" ${i===j?'selected':''}>${esc(h)}</option>`).join('')}</select>`;
   modal(`<h2>📥 ${esc(P.file)}</h2>
-  <div class="grid g2" style="gap:8px;margin-bottom:10px"><label class="f" style="margin:0"><span>คอลัมน์ชื่อสินค้า</span>${opt(P.map.name,'name')}</label><label class="f" style="margin:0"><span>คอลัมน์จำนวน</span>${opt(P.map.qty,'qty')}</label><label class="f" style="margin:0"><span>คอลัมน์ยอดเงิน</span>${opt(P.map.amt,'amt')}</label><label class="f" style="margin:0"><span>คอลัมน์วันที่</span>${opt(P.map.date,'date')}</label></div>
+  <div class="grid g2" style="gap:8px;margin-bottom:10px"><label class="f" style="margin:0"><span>คอลัมน์ชื่อสินค้า</span>${opt(P.map.name,'name')}</label><label class="f" style="margin:0"><span>คอลัมน์จำนวน</span>${opt(P.map.qty,'qty')}</label><label class="f" style="margin:0"><span>คอลัมน์ยอดเงิน</span>${opt(P.map.amt,'amt')}</label><label class="f" style="margin:0"><span>คอลัมน์วันที่</span>${opt(P.map.date,'date')}</label><label class="f" style="margin:0"><span>คอลัมน์เลขบิล</span>${opt(P.map.bill,'bill')}</label><label class="f" style="margin:0"><span>คอลัมน์ช่องทางชำระ</span>${opt(P.map.pay,'pay')}</label></div>
   <label class="f"><span>นำเข้าเป็นยอดของวันที่</span>${P.dates&&P.dates.length>1?`<select onchange="_pos.date=this.value;posMapUI()">${P.dates.map(x=>`<option value="${x}" ${x===P.date?'selected':''}>${thDate(x)}</option>`).join('')}</select>`:`<input type="date" value="${P.date}" onchange="_pos.date=this.value;posMapUI()" ${isOwner()?'':'disabled'}>`}</label>
   <div style="max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:10px"><table><tr><th>ชื่อในไฟล์ POS</th><th class="n">จำนวน</th><th class="n">ยอดเงิน</th><th>จับคู่กับ</th></tr>
   ${P.rows.map((r,i)=>`<tr><td>${esc(r.name)}</td><td class="n">${num(r.qty)}</td><td class="n">${money(r.amount)}</td><td><select onchange="_pos.rows[${i}].gid=this.value" style="min-width:150px;${r.gid?'':'border-color:var(--warn)'}"><option value="">รายการอื่น (ไม่ใช่ขนมในเมนู)</option><option value="-" ${r.gid==='-'?'selected':''}>ข้าม (ไม่นำเข้า)</option>${GA().map(g=>`<option value="${g.id}" ${r.gid===g.id?'selected':''}>${esc(g.name)}</option>`).join('')}</select></td></tr>`).join('')||'<tr><td colspan="4" class="empty">ไม่พบรายการ — ลองเลือกคอลัมน์หรือวันที่ใหม่</td></tr>'}</table></div>
-  <div class="hint">รวม ${P.rows.length} รายการ · ${num(P.rows.reduce((a,r)=>a+r.qty,0))} ชิ้น · ฿${money(P.rows.reduce((a,r)=>a+r.amount,0))}</div>
+  ${(()=>{const X=posPay();P.payX=X;return `<div class="hint">รวม ${P.rows.length} สินค้า · ${num(P.rows.reduce((a,r)=>a+r.qty,0))} ชิ้น · ฿${money(P.rows.reduce((a,r)=>a+r.amount,0))}${X.bills?` · <b>${X.bills} บิล</b>`:''}${Object.keys(X.pay).length?' · '+PAYF.filter(([k])=>X.pay[k]).map(([k,n])=>n.split(' ')[0]+' ฿'+money(X.pay[k])).join(' · '):''}</div>`})()}
   <div class="row end" style="margin-top:12px"><button class="btn" onclick="closeModal()">ยกเลิก</button><button class="btn p" onclick="applyPOS()" ${P.rows.length?'':'disabled'}>นำเข้าไปที่ฟอร์มสรุปยอด</button></div>`,720)}
 function applyPOS(){const P=_pos,d=P.date;if(!isOwner()&&d!==today())return toast('พนักงานนำเข้าได้เฉพาะยอดของวันนี้');
-  ui.dsDate=d;ui.dsDraft=null;const D=dsDraftFor(d);D.qty={};D.amt={};D.others=[];D.src='pos';D.dirty=1;S.posAlias=S.posAlias||{};
+  ui.dsDate=d;ui.dsDraft=null;const D=dsDraftFor(d);D.qty={};D.amt={};D.others=[];D.src='pos';D.dirty=1;const X=P.payX||{};if(X.bills)D.bills=X.bills;if(X.pay&&Object.keys(X.pay).length)PAYF.forEach(([k])=>D.pay[k]=X.pay[k]?Math.round(X.pay[k]*100)/100:'');S.posAlias=S.posAlias||{};
   P.rows.forEach(r=>{if(r.gid==='-'){S.posAlias[normN(r.name)]='-';return}if(r.gid){D.qty[r.gid]=(+D.qty[r.gid]||0)+r.qty;if(P.map.amt>=0)D.amt[r.gid]=(+D.amt[r.gid]||0)+r.amount;S.posAlias[normN(r.name)]=r.gid}
     else D.others.push({name:r.name,qty:r.qty,amount:P.map.amt>=0?r.amount:''})});
   save();closeModal();if(route!=='dsum')go('dsum');else rerender();toast('นำเข้าแล้ว — ตรวจตัวเลข ใส่ยอดตามช่องทาง แล้วกดบันทึก')}
@@ -1959,7 +1992,7 @@ function scanTo(kind){const d=_scan.d,items=d.items||[];
       if(miss.length)document.getElementById('rvNew').innerHTML=`<div class="note mb" style="background:var(--warn-l)">ยังจับคู่ไม่ได้: ${miss.map(x=>esc(x._n)+' ×'+x.qty).join(', ')} — เลือกสินค้าเอง หรือกด “+ สินค้าใหม่”</div>`;
       toast('กรอกจากบิลแล้ว — ตรวจแล้วกดบันทึก')},30);return}
   if(kind==='pos'){const dd=isOwner()?d10(d.date):today();if(!isOwner()&&d.date&&d.date!==today())toast('พนักงานลงได้เฉพาะยอดวันนี้ — ใช้วันที่วันนี้');
-    ui.dsDate=dd;ui.dsDraft=null;const D=dsDraftFor(dd);D.qty={};D.amt={};D.others=[];D.src='pos';D.dirty=1;
+    ui.dsDate=dd;ui.dsDraft=null;const D=dsDraftFor(dd);D.qty={};D.amt={};D.others=[];D.src='pos';D.dirty=1;const X=P.payX||{};if(X.bills)D.bills=X.bills;if(X.pay&&Object.keys(X.pay).length)PAYF.forEach(([k])=>D.pay[k]=X.pay[k]?Math.round(X.pay[k]*100)/100:'');
     items.forEach(i=>{const g=i.match?S.goods.find(x=>x.name===i.match):null,gid=g?g.id:autoMatch(i.name);if(gid==='-')return;
       if(gid){D.qty[gid]=(+D.qty[gid]||0)+(+i.qty||0);if(+i.amount)D.amt[gid]=(+D.amt[gid]||0)+ +i.amount}else D.others.push({name:i.name,qty:+i.qty||'',amount:+i.amount||''})});
     const P=d.pos||{};['cash','transfer','card','delivery'].forEach(k=>{if(+P[k])D.pay[k]=+P[k]});if(+P.bills)D.bills=+P.bills;
