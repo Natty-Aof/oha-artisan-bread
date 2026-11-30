@@ -63,6 +63,7 @@ main{margin-left:236px;padding:28px 32px 60px;max-width:1280px}
 .grid{display:grid;gap:16px}
 .g4{grid-template-columns:repeat(4,1fr)} .g3{grid-template-columns:repeat(3,1fr)} .g2{grid-template-columns:repeat(2,1fr)}
 .g21{grid-template-columns:2fr 1fr}
+.nav-g{font-size:11px;letter-spacing:.08em;color:var(--muted);padding:14px 14px 4px;font-weight:600}.nav-g:first-child{padding-top:2px}
 .ds-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:10px}
 .ds-c{border:1.5px solid var(--line);border-radius:14px;padding:10px;background:#fff;display:flex;flex-direction:column;gap:8px;transition:.12s}
 .ds-c.on{border-color:var(--terra);background:#fdf3ef}
@@ -366,23 +367,23 @@ const I={
  out:'<svg viewBox="0 0 24 24" width="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg>'
 };
 const NAV=[
- {k:'dashboard',t:'แดชบอร์ด',i:'dash',own:1},
- {k:'pos',t:'ขายหน้าร้าน',i:'cart',hide:1},
- {k:'time',t:'ลงเวลา',i:'time'},
- {k:'shifts',t:'ตารางกะ',i:'cal'},
+ {k:'dashboard',t:'แดชบอร์ด',i:'dash',own:1,g:'งานประจำวัน'},
+ {k:'time',t:'ลงเวลา',i:'time',g:'งานประจำวัน'},
  {k:'dsum',t:'สรุปยอดขาย',i:'receipt'},
- {k:'leave',t:'ลา / OT',i:'leave'},
- {k:'otcalc',t:'คำนวณ OT',i:'time',own:1},
- {k:'payroll',t:'เงินเดือน',i:'wallet',own:1},
- {k:'stock',t:'สต็อกวัตถุดิบ',i:'stock'},
  {k:'report',t:'รายงานประจำวัน',i:'report'},
  {k:'production',t:'ผลิต & ขาย',i:'bread'},
- {k:'menu',t:'เมนูสินค้า',i:'menu',own:1},
- {k:'wholesale',t:'ลูกค้าส่ง',i:'truck'},
- {k:'members',t:'สมาชิก',i:'member'},
+ {k:'stock',t:'สต็อกวัตถุดิบ',i:'stock'},
  {k:'expenses',t:'รายจ่าย',i:'wallet'},
- {k:'sales',t:'ยอดขาย',i:'sales',own:1},
+ {k:'pos',t:'ขายหน้าร้าน',i:'cart',hide:1},
+ {k:'wholesale',t:'ลูกค้าส่ง',i:'truck',g:'ลูกค้า'},
+ {k:'members',t:'สมาชิก',i:'member'},
+ {k:'sales',t:'ยอดขาย',i:'sales',own:1,g:'ตัวเลขร้าน'},
  {k:'pnl',t:'กำไร-ขาดทุน',i:'pnl',own:1},
+ {k:'leave',t:'ลา / OT',i:'leave',g:'พนักงาน'},
+ {k:'payroll',t:'เงินเดือน',i:'wallet',own:1},
+ {k:'otcalc',t:'คำนวณ OT',i:'time',own:1},
+ {k:'shifts',t:'ตารางกะ',i:'cal',sh:1},
+ {k:'menu',t:'เมนูสินค้า',i:'menu',own:1,g:'ตั้งค่า'},
  {k:'staff',t:'พนักงาน & ตั้งค่า',i:'staff',own:1}];
 
 /* ---------- UI helpers ---------- */
@@ -463,9 +464,9 @@ function allowed(k){const n=NAV.find(x=>x.k===k);return n&&(!n.own||isOwner())}
 function go(k){if(!allowed(k))k=isOwner()?'dashboard':'time';route=k;if(location.hash.slice(1)!==k)location.hash=k;render()}
 window.addEventListener('hashchange',()=>{if(ME){const k=location.hash.slice(1);if(k!==route)go(k)}});
 function renderShell(){
-  const items=NAV.filter(n=>(!n.own||isOwner())&&!n.hide); const pc=isOwner()?pendingCount():0;
+  const items=NAV.filter(n=>(!n.own||isOwner())&&!n.hide&&(!n.sh||useShifts()||route==='shifts')); const pc=isOwner()?pendingCount():0;
   const link=n=>`<a href="#${n.k}" class="${route===n.k?'on':''}">${I[n.i]}<span>${n.t}</span>${n.k==='leave'&&pc?`<span class="badge">${pc}</span>`:''}</a>`;
-  document.getElementById('nav').innerHTML=items.map(link).join('');
+  let lastG='';document.getElementById('nav').innerHTML=NAV.map((n,i)=>{const g=n.g||(NAV.slice(0,i).reverse().find(x=>x.g)||{}).g||'';if(!items.includes(n))return '';const h=g!==lastG?`<div class="nav-g">${g}</div>`:'';lastG=g;return h+link(n)}).join('');
   document.getElementById('bnav').innerHTML=items.map(link).join('');
   const av=`<div class="avatar">${esc(ME.name[0])}</div>`;
   document.getElementById('me').innerHTML=`${av}<div style="min-width:0;flex:1"><div class="nm">${esc(ME.name)}</div><div class="rl">${esc(ME.pos)}</div>${LIVE?'<div class="syncdot" style="font-size:11px;color:var(--muted);white-space:nowrap"></div>':''}</div><button class="btn g sm" title="เปลี่ยน PIN" onclick="changePinForm()" style="margin-left:auto">🔑</button><button class="btn g sm" title="ออกจากระบบ" onclick="logout()" style="margin-left:0">${I.out}</button>`;
