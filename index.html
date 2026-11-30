@@ -134,6 +134,8 @@ table.pnl td,table.pnl th{padding:7px 8px;font-size:13px}table.pnl tr.sum td{bor
 .mn-img{position:relative;aspect-ratio:4/3;background:var(--plaster);cursor:pointer}.mn-img img{width:100%;height:100%;object-fit:cover;display:block}.mn-ph{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--muted);font-size:14px;text-align:center}.mn-tag{position:absolute;top:10px;left:10px}
 .mn-body{padding:14px 16px 16px;flex:1;display:flex;flex-direction:column}.mn-price{color:var(--terra-d);white-space:nowrap}
 @media(max-width:600px){.mn-grid{grid-template-columns:repeat(2,1fr);gap:10px}.mn-body{padding:10px 10px 12px;font-size:14px}.mn-img{aspect-ratio:1}}
+@media print{.side,.bottom-nav,.topbar,.noprint,#toast{display:none!important}body,main{background:#fff!important}main#view{padding:0!important;margin:0!important}.card{box-shadow:none!important;border:1px solid #ddd!important;break-inside:avoid}.print-only{display:block!important}.print-only.sign{display:flex!important}}
+.print-only{display:none}.print-only.sign{justify-content:space-between;margin-top:40px}.print-only.sign div{width:40%;text-align:center;border-top:1px solid #999;padding-top:6px}
 .empty{color:var(--muted);text-align:center;padding:26px 10px;font-size:14px}
 .list-item{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #EFEAE2}
 .list-item:last-child{border-bottom:0}
@@ -357,6 +359,8 @@ const NAV=[
  {k:'shifts',t:'ตารางกะ',i:'cal'},
  {k:'dsum',t:'สรุปยอดขาย',i:'receipt'},
  {k:'leave',t:'ลา / OT',i:'leave'},
+ {k:'otcalc',t:'คำนวณ OT',i:'time',own:1},
+ {k:'payroll',t:'เงินเดือน',i:'wallet',own:1},
  {k:'stock',t:'สต็อกวัตถุดิบ',i:'stock'},
  {k:'report',t:'รายงานประจำวัน',i:'report'},
  {k:'production',t:'ผลิต & ขาย',i:'bread'},
@@ -384,7 +388,9 @@ function billsSum(from,to){return SL().filter(s=>s.date>=from&&s.date<=to).reduc
 function workHours(a){if(!a.out)return 0;return Math.max(0,(new Date(a.out)-new Date(a.in))/36e5)}
 function netHours(a){const h=workHours(a),s=shiftOf(a.uid,a.date),b=s?(+s.brk||0):S.settings.breakHours;return h>5?h-b:h}
 function isLate(a){if(!useShifts())return false;const s=shiftOf(a.uid,a.date),st=s?s.start:S.settings.shiftStart;return toMin(hm(a.in))>toMin(st)+(+S.settings.graceMin||0)}
-function otSuggest(a){const s=shiftOf(a.uid,a.date);return Math.max(0,netHours(a)-(s?shiftHrs(s):S.settings.stdHours))}
+/* OT นับเป็นช่วงละ 30 นาที ปัดลง (เกิน 59 นาที = 0.5 ชม.) */
+const otFloor=h=>Math.floor((+h||0)*2+1e-9)/2;
+function otSuggest(a){const s=shiftOf(a.uid,a.date);return otFloor(Math.max(0,netHours(a)-(s?shiftHrs(s):S.settings.stdHours)))}
 function pct(a,b){if(!b)return '';const p=(a-b)/b*100;return `<span class="${p>=0?'up':'down'}">${p>=0?'▲':'▼'} ${Math.abs(p).toFixed(1)}%</span>`}
 function pendingCount(){return S.leaves.filter(l=>l.status==='pending').length+S.ot.filter(o=>o.status==='pending').length}
 function stockLevel(it){return it.qty<=it.min?'low':it.qty<=it.min*1.5?'mid':'ok'}
@@ -528,7 +534,7 @@ function timeStaff(){
   let btn, line;const myFo=S.attendance.filter(x=>x.uid===ME.id&&!x.out&&x.date<t);
   if(!a){btn=`<button class="big-btn in" onclick="clockIn()">เข้างาน<small>📍 เช็คอินที่ร้าน</small></button>`;const sf=shiftOf(ME.id,today());line='ยังไม่ได้ลงเวลาวันนี้ · '+(sf?'วันนี้ '+shiftPill(sf):useShifts()?'วันนี้เป็น<b>วันหยุด</b>ตามตารางกะ':'กดเข้างานเมื่อมาถึงร้าน')}
   else if(!a.out){btn=`<button class="big-btn out" onclick="clockOut()">ออกงาน<small>📍 เช็คอินออก</small></button>`;line=`เข้างานเมื่อ <b>${hm(a.in)}</b> ${isLate(a)?'<span class="pill warn">สาย</span>':(useShifts()?'<span class="pill good">ตรงเวลา</span>':'')} ${locPill(a.inLoc)}`}
-  else {btn=`<button class="big-btn in" disabled style="opacity:.5">ลงเวลาครบแล้ว</button>`;line=`วันนี้ ${hm(a.in)} – ${hm(a.out)} · ${num(netHours(a))} ชม.${otSuggest(a)>0.25?` · <a href="#" onclick="openOT('${a.date}',${otSuggest(a).toFixed(1)});return false" style="color:var(--terra)">ขอ OT ${num(otSuggest(a))} ชม.</a>`:''}`}
+  else {btn=`<button class="big-btn in" disabled style="opacity:.5">ลงเวลาครบแล้ว</button>`;line=`วันนี้ ${hm(a.in)} – ${hm(a.out)} · ${num(netHours(a))} ชม.${otSuggest(a)>0?` · <a href="#" onclick="openOT('${a.date}',${otSuggest(a).toFixed(1)});return false" style="color:var(--terra)">ขอ OT ${num(otSuggest(a))} ชม.</a>`:''}`}
   return head('ลงเวลาทำงาน','สวัสดีค่ะ '+esc(ME.name)+' · '+esc(ME.pos))+(myFo.length?`<div class="note mb" style="background:var(--warn-l)">⚠ คุณลืมกดออกงานวันที่ ${myFo.map(x=>thDate(x.date)).join(', ')} — แจ้งเจ้าของร้านให้ใส่เวลาออกให้ ไม่อย่างนั้นชั่วโมงวันนั้นจะไม่ถูกนับ</div>`:'')+`
   <div class="grid g21">
     <div class="card clock-card"><div class="clock" id="clk">--:--</div><div class="clock-date">${new Date().toLocaleDateString('th-TH',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div>${btn}<div class="status-line">${line}</div><div class="geo-line">${G().lat==null?'⚠ ยังไม่ได้ตั้งตำแหน่งร้าน — แจ้งเจ้าของร้าน':'📍 เช็คอินที่ <b>'+esc(G().place||'ร้าน')+'</b> · ต้องอยู่ในรัศมี '+G().radius+' ม.'+(G().selfie==='on'?' · ถ่ายรูปยืนยันตอนเข้างาน':'')+(G().sim!=='off'?' · <b>โหมดจำลอง</b>':'')}</div>${G().lat!=null?'<button class="btn sm g" style="margin-top:8px;color:var(--terra)" onclick="testLoc()">🧭 ทดสอบตำแหน่ง (ไม่บันทึกเวลา)</button>':''}</div>
@@ -538,7 +544,7 @@ function timeStaff(){
     </div>
   </div>
   <div class="card" style="margin-top:16px"><h3>ประวัติลงเวลา — ${thMonth(mo)}</h3><div class="tbl"><table><tr><th>วันที่</th><th>เข้า</th><th>ออก</th><th class="n">ชม.สุทธิ</th><th>สถานะ</th><th>ตำแหน่ง เข้า / ออก</th></tr>
-  ${mine.map(x=>`<tr><td>${thDay(x.date)}</td><td>${hm(x.in)}</td><td>${x.out?hm(x.out):'—'}</td><td class="n">${x.out?num(netHours(x)):'—'}</td><td>${isLate(x)?'<span class="pill warn">สาย</span>':(useShifts()?'<span class="pill good">ตรงเวลา</span>':'')} ${otSuggest(x)>0.25?`<span class="pill terra">เกิน ${num(otSuggest(x))} ชม.</span>`:''}</td><td>${locPill(x.inLoc,x.editedBy)} ${x.outLoc?locPill(x.outLoc):''}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">ยังไม่มีข้อมูล</td></tr>'}
+  ${mine.map(x=>`<tr><td>${thDay(x.date)}</td><td>${hm(x.in)}</td><td>${x.out?hm(x.out):'—'}</td><td class="n">${x.out?num(netHours(x)):'—'}</td><td>${isLate(x)?'<span class="pill warn">สาย</span>':(useShifts()?'<span class="pill good">ตรงเวลา</span>':'')} ${otSuggest(x)>0?`<span class="pill terra">เกิน ${num(otSuggest(x))} ชม.</span>`:''}</td><td>${locPill(x.inLoc,x.editedBy)} ${x.outLoc?locPill(x.outLoc):''}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">ยังไม่มีข้อมูล</td></tr>'}
   </table></div></div>`;
 }
 AFTER.time=()=>{clearInterval(clockTimer);const c=()=>{const e=document.getElementById('clk');if(!e)return clearInterval(clockTimer);const d=new Date();e.textContent=pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds())};c();clockTimer=setInterval(c,1000)};
@@ -623,7 +629,7 @@ function timeOwner(){
   <div class="card mb"><h3>รายวัน<span class="r row"><button class="btn sm" onclick="dayMap('${d}')">🗺 แผนที่เช็คอิน</button><input type="date" value="${d}" style="width:auto" onchange="ui.timeDate=this.value;rerender()"></span></h3>
   <div class="tbl"><table><tr><th>พนักงาน</th><th>กะ</th><th>เข้า</th><th>ออก</th><th class="n">ชม.สุทธิ</th><th>สถานะ</th><th>ตำแหน่ง เข้า / ออก</th><th></th></tr>
   ${rows.map(({u,a,lv})=>`<tr><td><b>${esc(u.name)}</b><div style="font-size:12px;color:var(--muted)">${u.empType==='extra'?'Extra':esc(u.pos)}</div></td><td>${shiftPill(shiftOf(u.id,d))}</td><td>${a?hm(a.in):'—'}</td><td>${a&&a.out?hm(a.out):'—'}</td><td class="n">${a&&a.out?num(netHours(a)):'—'}</td>
-  <td>${lv?`<span class="pill neu">${lv.type}</span>`:!a?(shiftOf(u.id,d)?(d<today()||(d===today()&&hm(new Date().toISOString())>shiftOf(u.id,d).start)?'<span class="pill bad">ขาด / ยังไม่เข้า</span>':'<span class="pill neu">ยังไม่ถึงกะ</span>'):(useShifts()?'<span class="pill neu">วันหยุด</span>':'<span class="pill neu">ไม่ได้ลงเวลา</span>')):(isLate(a)?'<span class="pill warn">สาย</span>':(useShifts()?'<span class="pill good">ตรงเวลา</span>':''))+(!a.out?(d<today()?' <span class="pill bad">ลืมกดออก</span>':' <span class="pill terra">กำลังทำงาน</span>'):'')+(a&&otSuggest(a)>0.25?` <span class="pill terra">เกิน ${num(otSuggest(a))} ชม.</span>`:'')}</td>
+  <td>${lv?`<span class="pill neu">${lv.type}</span>`:!a?(shiftOf(u.id,d)?(d<today()||(d===today()&&hm(new Date().toISOString())>shiftOf(u.id,d).start)?'<span class="pill bad">ขาด / ยังไม่เข้า</span>':'<span class="pill neu">ยังไม่ถึงกะ</span>'):(useShifts()?'<span class="pill neu">วันหยุด</span>':'<span class="pill neu">ไม่ได้ลงเวลา</span>')):(isLate(a)?'<span class="pill warn">สาย</span>':(useShifts()?'<span class="pill good">ตรงเวลา</span>':''))+(!a.out?(d<today()?' <span class="pill bad">ลืมกดออก</span>':' <span class="pill terra">กำลังทำงาน</span>'):'')+(a&&otSuggest(a)>0?` <span class="pill terra">เกิน ${num(otSuggest(a))} ชม.</span>`:'')}</td>
   <td>${a?locPill(a.inLoc,a.editedBy)+' '+(a.outLoc?locPill(a.outLoc):''):'—'}</td><td class="n"><button class="btn sm g" onclick="editAtt('${u.id}','${d}')">แก้ไข</button></td></tr>`).join('')}</table></div></div>
   <div class="card"><h3>สรุปรายเดือน<span class="r"><input type="month" value="${mo}" style="width:auto" onchange="ui.timeMonth=this.value;rerender()"></span></h3>
   <div class="tbl"><table><tr><th>พนักงาน</th><th class="n">ตามตาราง</th><th class="n">มาทำงาน</th><th class="n">ขาด</th><th class="n">ชม.สุทธิ</th><th class="n">มาสาย</th><th class="n">OT อนุมัติ</th><th class="n">วันลา</th><th class="n">นอกพื้นที่</th><th class="n">แก้ไขโดยเจ้าของ</th></tr>
@@ -645,6 +651,117 @@ function editAtt(u,d){const a=S.attendance.find(x=>x.uid===u&&x.date===d);
 }
 
 /* ================= LEAVE / OT ================= */
+/* ================= เงินเดือน (เจ้าของ) ================= */
+const SSO_DEF={rate:5,cap:875};
+function ssoCfg(){return {...SSO_DEF,...(PR()._sso||{})}}
+function slipOf(mo,uid){const S2=PR()._slips||{};return (S2[mo]||{})[uid]||{}}
+function setSlip(mo,uid,o){const P=S.payroll=S.payroll||{};P._slips=P._slips||{};P._slips[mo]=P._slips[mo]||{};P._slips[mo][uid]={...(P._slips[mo][uid]||{}),...o}}
+function payCalc(mo,uid){const p=PR()[uid];if(!p||!(+p.rate))return null;const sl=slipOf(mo,uid),sso=ssoCfg();
+  const att=S.attendance.filter(a=>a.uid===uid&&a.date.startsWith(mo)),hrs=att.reduce((t,a)=>t+netHours(a),0);
+  const hourly=p.type==='monthly'?p.rate/30/8:p.type==='daily'?p.rate/8:+p.rate;
+  const base=p.type==='monthly'?+p.rate:p.type==='daily'?att.length*p.rate:Math.round(hrs*p.rate*100)/100;
+  const otH=S.ot.filter(o=>o.uid===uid&&o.status==='approved'&&o.date.startsWith(mo)).reduce((t,o)=>t+ +o.hours,0),otRate=hourly*(+p.otx||1.5),otPay=Math.round(otH*otRate*100)/100;
+  const bonus=+sl.bonus||0,allow=+sl.allow||0,unpaid=+sl.unpaid||0,gross=base+otPay+bonus+allow-unpaid;
+  const ssoAmt=p.sso?Math.min(sso.cap,Math.round((base-unpaid)*sso.rate/100)):0,adv=+sl.adv||0,other=+sl.other||0,net=gross-ssoAmt-adv-other;
+  return {p,sl,days:att.length,hrs,hourly,base,otH,otRate,otPay,bonus,allow,unpaid,gross,ssoAmt,adv,other,net}}
+const TYPE_TH={monthly:'รายเดือน',daily:'รายวัน',hourly:'รายชั่วโมง'};
+VIEWS.payroll=()=>{const mo=ui.payMo||(ui.payMo=today().slice(0,7)),staff=S.users.filter(u=>u.role==='staff'),rows=staff.map(u=>({u,c:payCalc(mo,u.id)}));
+  const has=rows.filter(r=>r.c),T=k=>has.reduce((t,r)=>t+r.c[k],0),paid=has.filter(r=>r.c.sl.paid);
+  return head('เงินเดือน','คำนวณเงินเดือน + OT + รายการเพิ่ม/หัก · ทำสลิปเงินเดือน · บันทึกการจ่าย',`<input type="month" value="${mo}" onchange="ui.payMo=this.value;rerender()" style="width:auto">`)+
+  (!shiftsOK()?'<div class="note mb" style="background:var(--warn-l)">⚠ ต้องอัปเดตโค้ด Apps Script เป็นเวอร์ชันล่าสุดก่อน จึงจะบันทึกเงินเดือนได้</div>':'')+
+  `<div class="grid g4 mb">
+   <div class="card kpi"><div class="lb">ยอดจ่ายสุทธิรวม</div><div class="v" style="color:var(--terra-d)">฿${money(T('net'))}</div><div class="s">${thMonth(mo)}</div></div>
+   <div class="card kpi"><div class="lb">เงินเดือน / ค่าแรง</div><div class="v">฿${money(T('base'))}</div><div class="s">${has.length} คน</div></div>
+   <div class="card kpi"><div class="lb">ค่า OT</div><div class="v">฿${money(T('otPay'))}</div><div class="s">${num(T('otH'))} ชม. ที่อนุมัติ</div></div>
+   <div class="card kpi"><div class="lb">จ่ายแล้ว</div><div class="v">${paid.length} <small>/ ${has.length} คน</small></div><div class="s">${has.length-paid.length?'ค้างจ่าย ฿'+money(has.filter(r=>!r.c.sl.paid).reduce((t,r)=>t+r.c.net,0)):'ครบแล้ว'}</div></div></div>
+  <div class="card"><div class="tbl"><table><tr><th>พนักงาน</th><th class="n">เงินเดือน/ค่าแรง</th><th class="n">OT</th><th class="n">เพิ่ม</th><th class="n">หัก</th><th class="n">สุทธิ</th><th>สถานะ</th><th></th></tr>
+  ${rows.map(({u,c})=>c?`<tr><td><b>${esc(u.name)}</b><div class="muted" style="font-size:12px">${TYPE_TH[c.p.type]} ฿${money(c.p.rate)}${c.p.type!=='monthly'?' · '+(c.p.type==='daily'?c.days+' วัน':num(c.hrs)+' ชม.'):''}</div></td>
+    <td class="n">${money(c.base)}</td><td class="n">${c.otH?money(c.otPay)+'<div class="muted" style="font-size:12px">'+num(c.otH)+' ชม.</div>':'—'}</td>
+    <td class="n">${c.bonus+c.allow?money(c.bonus+c.allow):'—'}</td><td class="n">${c.unpaid+c.ssoAmt+c.adv+c.other?money(c.unpaid+c.ssoAmt+c.adv+c.other):'—'}</td>
+    <td class="n"><b>${money(c.net)}</b></td><td>${c.sl.paid?`<span class="pill good">จ่ายแล้ว ${c.sl.paidAt?thDate(c.sl.paidAt):''}</span>`:'<span class="pill warn">ยังไม่จ่าย</span>'}</td>
+    <td class="n" style="white-space:nowrap"><button class="btn sm" onclick="payForm('${u.id}')">แก้ไข</button> <button class="btn sm g" onclick="paySlip('${u.id}')">🧾 สลิป</button></td></tr>`
+   :`<tr><td><b>${esc(u.name)}</b></td><td colspan="6" class="muted">ยังไม่ได้ตั้งเงินเดือน</td><td class="n"><button class="btn sm" onclick="payForm('${u.id}')">ตั้งเงินเดือน</button></td></tr>`).join('')}
+  </table></div><div class="hint" style="margin-top:10px">ค่า OT = ชั่วโมง OT ที่อนุมัติแล้ว × ค่าจ้างต่อชั่วโมง × อัตรา OT (รายเดือนคิดชั่วโมงละ เงินเดือน ÷ 30 ÷ 8) · ยังไม่ได้อนุมัติ OT? ไปที่เมนู “คำนวณ OT” แล้วกด “บันทึกเป็น OT อนุมัติ” · ประกันสังคมหัก ${ssoCfg().rate}% สูงสุด ฿${money(ssoCfg().cap)} <a href="javascript:void 0" onclick="ssoForm()">แก้</a></div></div>`};
+function payForm(uid){const mo=ui.payMo,u=U(uid),p=PR()[uid]||{},sl=slipOf(mo,uid);
+  const f=(id,l,v,h)=>`<label class="f"><span>${l}</span><input type="number" min="0" step="any" id="${id}" value="${v||''}" placeholder="0">${h?`<small class="hint">${h}</small>`:''}</label>`;
+  modal(`<h2>เงินเดือน ${esc(u.name)} — ${thMonth(mo)}</h2>
+   <h3 style="margin:4px 0 8px">ค่าจ้าง (ใช้ทุกเดือน)</h3><div class="grid g3">
+    <label class="f"><span>รูปแบบ</span><select id="pyT">${Object.entries(TYPE_TH).map(([k,n])=>`<option value="${k}" ${(p.type||'monthly')===k?'selected':''}>${n}</option>`).join('')}</select></label>
+    ${f('pyR','อัตรา (บาท)',p.rate)}${f('pyO','OT (เท่า)',p.otx||1.5)}</div>
+   <label class="row" style="gap:8px;margin:2px 0 12px;font-size:14px;cursor:pointer"><input type="checkbox" id="pyS" style="width:auto" ${p.sso?'checked':''}> หักประกันสังคม (${ssoCfg().rate}% สูงสุด ฿${money(ssoCfg().cap)})</label>
+   <h3 style="margin:4px 0 8px">รายการเพิ่ม / หัก เฉพาะเดือนนี้</h3><div class="grid g2">
+    ${f('pyB','โบนัส / ค่าคอม',sl.bonus)}${f('pyA','เบี้ยขยัน / ค่าอื่นๆ',sl.allow)}
+    ${f('pyU','หักขาดงาน / ลาไม่รับค่าจ้าง',sl.unpaid,'คิดจากเงินเดือนก่อนหักประกันสังคม')}${f('pyV','หักเบิกล่วงหน้า',sl.adv)}
+    ${f('pyX','หักอื่นๆ',sl.other)}<label class="f"><span>หมายเหตุ</span><input id="pyN" value="${esc(sl.note||'')}"></label></div>
+   <label class="row" style="gap:8px;margin:6px 0 4px;font-size:14px;cursor:pointer"><input type="checkbox" id="pyP" style="width:auto" ${sl.paid?'checked':''}> จ่ายแล้ว</label>
+   <div class="row end" style="margin-top:12px"><button class="btn" onclick="closeModal()">ยกเลิก</button><button class="btn p" id="pyOk">บันทึก</button></div>`);
+  document.getElementById('pyOk').onclick=()=>{const r=+val('pyR');if(!(r>0))return toast('ใส่อัตราค่าจ้าง');
+    S.payroll=S.payroll||{};S.payroll[uid]={...(S.payroll[uid]||{}),type:val('pyT'),rate:r,otx:+val('pyO')||1.5,sso:document.getElementById('pyS').checked};
+    const paid=document.getElementById('pyP').checked;
+    setSlip(mo,uid,{bonus:+val('pyB')||0,allow:+val('pyA')||0,unpaid:+val('pyU')||0,adv:+val('pyV')||0,other:+val('pyX')||0,note:val('pyN').trim(),paid,paidAt:paid?(sl.paidAt||today()):null});
+    save();closeModal();toast('บันทึกเงินเดือน '+u.name+' แล้ว');rerender()}}
+function ssoForm(){const c=ssoCfg();modal(`<h2>ประกันสังคม</h2><div class="grid g2"><label class="f"><span>อัตราหัก (%)</span><input type="number" step="0.1" id="ssR" value="${c.rate}"></label><label class="f"><span>หักสูงสุดต่อเดือน (บาท)</span><input type="number" id="ssC" value="${c.cap}"></label></div>
+  <p class="hint">ตรวจอัตราและเพดานล่าสุดกับสำนักงานประกันสังคมก่อนใช้</p><div class="row end"><button class="btn" onclick="closeModal()">ยกเลิก</button><button class="btn p" onclick="S.payroll=S.payroll||{};S.payroll._sso={rate:+val('ssR')||0,cap:+val('ssC')||0};save();closeModal();rerender()">บันทึก</button></div>`)}
+function paySlip(uid){const mo=ui.payMo,c=payCalc(mo,uid),u=U(uid);if(!c)return;const M=n=>(+n).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const L=(a,b)=>b?`<tr><td>${a}</td><td class="n">${M(b)}</td></tr>`:'';
+  const html=`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>สลิปเงินเดือน ${esc(u.name)} ${mo}</title><style>
+  @page{size:A5 landscape;margin:12mm}body{font-family:'Noto Sans Thai','Sarabun','Leelawadee UI',Tahoma,sans-serif;color:#2b2622;font-size:13px;margin:0}
+  .top{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #C6644A;padding-bottom:6px;margin-bottom:12px}.b{color:#C6644A;font-size:20px;letter-spacing:5px;font-weight:700}.b small{display:block;font-size:8px;letter-spacing:3px;color:#7B846E}
+  .g{display:flex;gap:14px}.g>div{flex:1}table{width:100%;border-collapse:collapse}th{text-align:left;background:#E6E1DB;padding:5px 6px}td{padding:4px 6px;border-bottom:1px solid #eee}.n{text-align:right}
+  .net{margin-top:12px;background:#F6F1E8;border-radius:8px;padding:10px 14px;display:flex;justify-content:space-between;font-size:16px;font-weight:700}.net b{color:#C6644A}
+  .muted{color:#7a716a;font-size:11px}.sign{display:flex;justify-content:space-between;margin-top:28px}.sign div{width:40%;text-align:center;border-top:1px solid #999;padding-top:4px;font-size:11px}</style></head><body>
+  <div class="top"><div class="b">OHA<small>ARTISAN BREAD</small></div><div style="text-align:right"><b style="font-size:16px">สลิปเงินเดือน</b><div class="muted">${esc(u.name)} · ${esc(u.pos||'')} · งวด ${thMonth(mo)}</div></div></div>
+  <div class="g"><div><table><tr><th>รายได้</th><th class="n">บาท</th></tr>${L(TYPE_TH[c.p.type]==='รายเดือน'?'เงินเดือน':'ค่าแรง ('+(c.p.type==='daily'?c.days+' วัน':num(c.hrs)+' ชม.')+')',c.base)}${L('ค่าล่วงเวลา (OT '+num(c.otH)+' ชม. × '+M(c.otRate)+')',c.otPay)}${L('โบนัส / ค่าคอม',c.bonus)}${L('เบี้ยขยัน / ค่าอื่นๆ',c.allow)}
+   <tr><td><b>รวมรายได้</b></td><td class="n"><b>${M(c.base+c.otPay+c.bonus+c.allow)}</b></td></tr></table></div>
+   <div><table><tr><th>รายการหัก</th><th class="n">บาท</th></tr>${L('หักขาดงาน / ลาไม่รับค่าจ้าง',c.unpaid)}${L('ประกันสังคม',c.ssoAmt)}${L('เบิกล่วงหน้า',c.adv)}${L('หักอื่นๆ',c.other)}
+   <tr><td><b>รวมรายการหัก</b></td><td class="n"><b>${M(c.unpaid+c.ssoAmt+c.adv+c.other)}</b></td></tr></table></div></div>
+  <div class="net"><span>เงินได้สุทธิ</span><b>฿ ${M(c.net)}</b></div>
+  <div class="muted" style="margin-top:6px">วันทำงาน ${c.days} วัน · ${c.sl.paid?'จ่ายแล้ว '+(c.sl.paidAt?thDate(c.sl.paidAt):''):'ยังไม่จ่าย'}${c.sl.note?' · '+esc(c.sl.note):''}</div>
+  <div class="sign"><div>ผู้จ่ายเงิน</div><div>ผู้รับเงิน (${esc(u.name)})</div></div><script>onload=()=>setTimeout(()=>print(),300)<\/script></body></html>`;
+  const w=window.open('','_blank');if(!w)return toast('เบราว์เซอร์บล็อกหน้าต่างใหม่ — อนุญาต pop-up แล้วลองอีกครั้ง');w.document.write(html);w.document.close()}
+
+/* ================= คำนวณ OT (เจ้าของ) ================= */
+const OT_ROUND={'30':'ปัดลงทุก 30 นาที','15':'ปัดลงทุก 15 นาที','60':'ปัดลงทุก 1 ชม.','0':'ไม่ปัด (ตามจริง)'};
+function otCfg(){const c=ui.otc||(ui.otc={});const staff=S.users.filter(u=>u.role==='staff');
+  if(!c.uid||!staff.some(u=>u.id===c.uid))c.uid=(staff[0]||{}).id;c.mo=c.mo||today().slice(0,7);
+  if(c.std==null)c.std=+S.settings.stdHours||8;if(c.brk==null)c.brk=+S.settings.breakHours||1;if(c.rnd==null)c.rnd=S.settings.otRound??'30';return c}
+function otRoundH(h,r){r=+r;if(!r)return Math.round(h*100)/100;const step=r/60;return Math.floor(h/step+1e-9)*step}
+function otRows(c){return S.attendance.filter(a=>a.uid===c.uid&&a.date.startsWith(c.mo)).sort((x,y)=>x.date.localeCompare(y.date)).map(a=>{
+  const appr=S.ot.filter(o=>o.uid===c.uid&&o.date===a.date&&o.status==='approved').reduce((t,o)=>t+ +o.hours,0);
+  if(!a.out)return {a,flag:'noout',appr};const stay=(new Date(a.out)-new Date(a.in))/36e5;if(stay<=0)return {a,flag:'bad',appr};
+  const net=stay>5?stay-c.brk:stay,ex=Math.max(0,net-c.std);return {a,stay,net,ex,ot:otRoundH(ex,c.rnd),appr}})}
+function otRate(uid){const p=PR()[uid];if(!p||!(+p.rate))return null;const hourly=p.type==='monthly'?p.rate/30/8:p.type==='daily'?p.rate/8:+p.rate;return hourly*(+p.otx||1.5)}
+const hmm=h=>{const m=Math.round(h*60);return Math.floor(m/60)+':'+String(m%60).padStart(2,'0')};
+VIEWS.otcalc=()=>{const c=otCfg(),staff=S.users.filter(u=>u.role==='staff'),R=otRows(c),u=U(c.uid)||{};
+  const ok=R.filter(r=>r.ot!=null),tot=ok.reduce((t,r)=>t+r.ot,0),ex=ok.reduce((t,r)=>t+r.ex,0),appr=R.reduce((t,r)=>t+r.appr,0),rate=otRate(c.uid);
+  const bad=R.filter(r=>r.flag),todo=ok.filter(r=>r.ot>0&&!r.appr);
+  const sel=(id,opts,v,on)=>`<select id="${id}" onchange="${on}">${opts.map(([k,t])=>`<option value="${k}" ${String(k)===String(v)?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
+  return head('คำนวณ OT','ดูชั่วโมงทำงานล่วงเวลาของพนักงานแต่ละคน จากเวลาเข้า–ออกจริง',`<button class="btn noprint" onclick="window.print()">🖨 พิมพ์ / บันทึก PDF</button>`)+
+  `<div class="card mb noprint"><div class="grid g4" style="align-items:end">
+    <label class="f"><span>พนักงาน</span>${sel('ocU',staff.map(x=>[x.id,x.name]),c.uid,"ui.otc.uid=this.value;rerender()")}</label>
+    <label class="f"><span>เดือน</span><input type="month" value="${c.mo}" onchange="ui.otc.mo=this.value;rerender()"></label>
+    <label class="f"><span>ชม.ทำงาน / พัก ต่อวัน</span><div class="row" style="gap:6px;flex-wrap:nowrap"><input type="number" step="0.5" min="1" value="${c.std}" onchange="ui.otc.std=+this.value;rerender()"><input type="number" step="0.25" min="0" value="${c.brk}" onchange="ui.otc.brk=+this.value;rerender()"></div></label>
+    <label class="f"><span>การปัดเศษ OT</span>${sel('ocR',Object.entries(OT_ROUND),c.rnd,"ui.otc.rnd=this.value;S.settings.otRound=this.value;save();rerender()")}</label></div>
+   <div class="hint" style="margin-top:8px">เกิน ${c.std+c.brk} ชม./วัน (ทำงาน ${c.std} + พัก ${c.brk}) นับเป็น OT · ${OT_ROUND[c.rnd]} · วันไหนอยู่ไม่เกิน 5 ชม. ไม่หักพัก</div></div>
+  <div class="print-only" style="margin-bottom:10px"><b>${esc(u.name||'')}</b> · เดือน ${thMonth?thMonth(c.mo):c.mo} · ทำงาน ${c.std} + พัก ${c.brk} ชม./วัน · ${OT_ROUND[c.rnd]}</div>
+  <div class="grid g4 mb">
+   <div class="card kpi"><div class="lb">OT ที่ได้</div><div class="v" style="color:var(--terra-d)">${num(tot)} <small>ชม.</small></div><div class="s">${OT_ROUND[c.rnd]}</div></div>
+   <div class="card kpi"><div class="lb">เวลาเกินตามจริง</div><div class="v">${hmm(ex)} <small>ชม.</small></div><div class="s">ก่อนปัดเศษ</div></div>
+   <div class="card kpi"><div class="lb">วันที่ทำงาน (นับได้)</div><div class="v">${ok.length} <small>วัน</small></div><div class="s">${bad.length?bad.length+' วันยังคำนวณไม่ได้':'ครบทุกวัน'}</div></div>
+   <div class="card kpi"><div class="lb">ค่า OT โดยประมาณ</div><div class="v">${rate?'฿'+money(tot*rate):'—'}</div><div class="s">${rate?'฿'+money(rate)+'/ชม. (ตามค่าจ้างที่ตั้งไว้)':'ยังไม่ได้ตั้งค่าจ้าง — ตั้งที่ “พนักงาน & ตั้งค่า”'}</div></div></div>
+  ${bad.length?`<div class="note mb noprint" style="background:var(--warn-l)">⚠ ${bad.map(r=>thDate(r.a.date)+(r.flag==='noout'?' ยังไม่กดออก':' เวลาออกก่อนเวลาเข้า')).join(' · ')} — แก้เวลาที่เมนู “ลงเวลา” แล้วกลับมาดูใหม่</div>`:''}
+  <div class="card"><div class="tbl"><table><tr><th>วันที่</th><th>เข้า</th><th>ออก</th><th class="n">อยู่ร้าน</th><th class="n">ทำงานสุทธิ</th><th class="n">เกินจริง</th><th class="n">OT ที่ได้</th><th class="n">อนุมัติแล้ว</th></tr>
+   ${R.map(r=>`<tr><td>${thDay(r.a.date)}${r.a.editedBy?' <span class="pill neu" title="เจ้าของแก้ไขเวลา">แก้ไข</span>':''}</td><td>${hm(r.a.in)}</td><td>${r.a.out?hm(r.a.out):'—'}</td>
+     ${r.ot==null?`<td colspan="4" class="muted">${r.flag==='noout'?'ยังไม่กดออก':'เวลาผิด (ออกก่อนเข้า)'}</td>`:`<td class="n">${num(r.stay)}</td><td class="n">${num(r.net)}</td><td class="n">${hmm(r.ex)}</td><td class="n"><b style="color:${r.ot?'var(--terra-d)':'var(--muted)'}">${num(r.ot)}</b></td>`}
+     <td class="n">${r.appr?num(r.appr):'—'}</td></tr>`).join('')||'<tr><td colspan="8" class="empty">ไม่มีบันทึกเวลาในเดือนนี้</td></tr>'}
+   ${R.length?`<tr style="font-weight:600;border-top:2px solid var(--ink)"><td colspan="5">รวม</td><td class="n">${hmm(ex)}</td><td class="n" style="color:var(--terra-d)">${num(tot)}</td><td class="n">${num(appr)}</td></tr>`:''}</table></div>
+   ${todo.length?`<div class="row end noprint" style="margin-top:12px;gap:10px"><span class="muted" style="font-size:13px">${todo.length} วันยังไม่มี OT อนุมัติ รวม ${num(todo.reduce((t,r)=>t+r.ot,0))} ชม.</span><button class="btn p" onclick="otApproveCalc()">บันทึกเป็น OT อนุมัติ</button></div>`:''}</div>
+  <div class="print-only sign"><div>ผู้จัดทำ / เจ้าของร้าน</div><div>พนักงาน (${esc(u.name||'')})</div></div>`};
+function otApproveCalc(){const c=otCfg(),todo=otRows(c).filter(r=>r.ot>0&&!r.appr),h=todo.reduce((t,r)=>t+r.ot,0);
+  confirmBox(`บันทึก OT อนุมัติให้ <b>${esc(U(c.uid).name)}</b> ${todo.length} วัน รวม <b>${num(h)} ชม.</b>?<br><span class="muted" style="font-size:13px">ยอดนี้จะไปคิดเป็นค่าแรง OT ในรายงานกำไร-ขาดทุน และเห็นในเมนู “ลา / OT” · ลบทีละรายการได้ที่นั่น</span>`,()=>{
+    todo.forEach(r=>S.ot.push({id:uid(),uid:c.uid,date:r.a.date,hours:r.ot,reason:'คำนวณจากเวลาเข้า–ออก ('+OT_ROUND[c.rnd]+')',status:'approved',by:ME.id,at:new Date().toISOString()}));
+    save();toast('บันทึก OT อนุมัติแล้ว '+num(h)+' ชม.');rerender()})}
+
 VIEWS.leave=()=>{
   const own=isOwner(); const yr=today().slice(0,4);
   const lv=(own?S.leaves:S.leaves.filter(l=>l.uid===ME.id)).slice().sort((a,b)=>b.from.localeCompare(a.from));
@@ -675,7 +792,7 @@ function openOT(date,hrs){
   modal(`<h2>ขอทำงานล่วงเวลา (OT)</h2>${whoField()}<div class="grid g2"><label class="f"><span>วันที่</span><input type="date" id="oDate" value="${date||today()}"></label><label class="f"><span>จำนวนชั่วโมง</span><input type="number" step="0.5" min="0.5" id="oHrs" value="${hrs||1}"></label></div>
   <label class="f"><span>เหตุผล / งานที่ทำ</span><textarea id="oReason" rows="2" placeholder="เช่น ออเดอร์จัดเลี้ยง, เตรียมโดว์ล่วงหน้า"></textarea></label>
   <div class="row end"><button class="btn" onclick="closeModal()">ยกเลิก</button><button class="btn p" id="oOk">ส่งคำขอ</button></div>`);
-  document.getElementById('oOk').onclick=()=>{const h=+val('oHrs');if(!(h>0))return toast('ระบุชั่วโมง');if(!val('oReason').trim())return toast('ระบุเหตุผล');
+  document.getElementById('oOk').onclick=()=>{const h=otFloor(val('oHrs'));if(!(h>0))return toast('OT ขั้นต่ำ 0.5 ชม. (นับทุก 30 นาที)');if(!val('oReason').trim())return toast('ระบุเหตุผล');
     S.ot.push({id:uid(),uid:isOwner()?val('fWho'):ME.id,date:val('oDate'),hours:h,reason:val('oReason').trim(),status:isOwner()?'approved':'pending',at:new Date().toISOString()});
     save();closeModal();toast(isOwner()?'บันทึก OT แล้ว':'ส่งคำขอ OT แล้ว');if(route!=='leave')go('leave');else rerender()};
 }
@@ -860,7 +977,7 @@ function saveGeo(){const g=G(),la=val('gLat'),ln=val('gLng');
   if((la&&!ln)||(!la&&ln)||(la&&(Math.abs(+la)>90||Math.abs(+ln)>180)))return toast('พิกัดไม่ถูกต้อง');
   g.lat=la?+la:null;g.lng=ln?+ln:null;g.radius=Math.max(20,+val('gRad')||100);g.maxAcc=Math.max(20,+val('gAcc')||150);g.policy=val('gPol');g.place=val('gPlace').trim()||'OHA ARTISAN BREAD';g.selfie=val('gSelf');g.sim=LIVE?'off':val('gSim');save();toast('บันทึกตำแหน่งร้านแล้ว');rerender()}
 AFTER.staff=()=>{if(LIVE&&SERVER_V>=7&&isAdmin()&&!ui.aiStat)api('aiStatus').then(r=>{ui.aiStat=r;if(route==='staff'&&!modalOpen())rerender()}).catch(()=>{})};
-function savePayroll(){const P={};document.querySelectorAll('.prT').forEach(s=>{const u=s.dataset.u,r=+document.querySelector(`.prR[data-u="${u}"]`).value||0,o=+document.querySelector(`.prO[data-u="${u}"]`).value||1.5;if(s.value&&r>0)P[u]={type:s.value,rate:r,otx:o}});S.payroll=P;save();toast('บันทึกค่าจ้างแล้ว')}
+function savePayroll(){const old=PR(),P={};Object.keys(old).forEach(k=>{if(!S.users.some(u=>u.id===k))P[k]=old[k]});document.querySelectorAll('.prT').forEach(s=>{const u=s.dataset.u,r=+document.querySelector(`.prR[data-u="${u}"]`).value||0,o=+document.querySelector(`.prO[data-u="${u}"]`).value||1.5;if(s.value&&r>0)P[u]={...(old[u]||{}),type:s.value,rate:r,otx:o}});S.payroll=P;save();toast('บันทึกค่าจ้างแล้ว')}
 function saveSettings(){const st=S.settings;st.graceMin=Math.max(0,+val('stG')||0);const N=[...document.querySelectorAll('.tpN')],A=[...document.querySelectorAll('.tpS')],B=[...document.querySelectorAll('.tpE')],K=[...document.querySelectorAll('.tpB')];st.shiftTpl.forEach((t,i)=>{t.name=N[i].value.trim()||t.name;t.start=A[i].value||t.start;t.end=B[i].value||t.end;t.brk=Math.max(0,+K[i].value||0)});document.querySelectorAll('.q').forEach(q=>st.quota[q.dataset.k]=+q.value||0);save();toast('บันทึกการตั้งค่าแล้ว')}
 let PINS={},ME_ADMIN=false;
 const isAdmin=()=>!!ME&&(LIVE?ME_ADMIN:ME.id==='u0');
@@ -1514,7 +1631,8 @@ function laborOf(mo){const pr=PR();let base=0,ot=0,det=[];
     const hrs=att.reduce((s,a)=>s+netHours(a),0),hourly=p.type==='monthly'?p.rate/30/8:p.type==='daily'?p.rate/8:+p.rate;
     const b=p.type==='monthly'?+p.rate:p.type==='daily'?att.length*p.rate:hrs*p.rate;
     const oh=S.ot.filter(o=>o.uid===u.id&&o.status==='approved'&&o.date.startsWith(mo)).reduce((s,o)=>s+ +o.hours,0),o=oh*hourly*(+p.otx||1.5);
-    if((p.type==='monthly'||p.type==='daily')&&!att.length)return;/* เดือนที่ไม่มีการลงเวลา ไม่คิด */base+=b;ot+=o;det.push({u,b,o,hrs})});
+    const sl=slipOf(mo,u.id),adj=(+sl.bonus||0)+(+sl.allow||0)-(+sl.unpaid||0);
+    if((p.type==='monthly'||p.type==='daily')&&!att.length&&!sl.paid)return;/* เดือนที่ไม่มีการลงเวลา ไม่คิด */base+=b+adj;ot+=o;det.push({u,b:b+adj,o,hrs})});
   return {base,ot,total:base+ot,det}}
 function pnlMonth(mo){const sales=SL().filter(s=>s.date.startsWith(mo)).reduce((a,s)=>a+saleTotal(s),0);
   const whs=S.worders.filter(o=>o.status==='delivered'&&(o.deliveredAt||o.deliverDate).slice(0,7)===mo).reduce((a,o)=>a+oTotal(o),0);
