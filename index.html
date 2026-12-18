@@ -334,7 +334,7 @@ function migrate(d){if(!d.goods||d.menuV!==2){Object.assign(d,seedProd());d.menu
     (d.attendance||[]).filter(a=>a.uid==='u3').forEach(a=>{const i=new Date(a.date+'T15:0'+Math.floor(Math.random()*9)+':00'),o=new Date(a.date+'T20:'+pad(Math.floor(Math.random()*40))+':00');a.in=i.toISOString();a.out=o.toISOString()})}
   return applyDefaults(d)}
 function applyDefaults(d){if(!LIVE&&d.settings&&(d.settings.shiftModeV||0)<1){d.settings.useShifts=false;d.settings.shiftModeV=1}if(!LIVE&&d.goods&&d.goods.length&&d.settings)addMenuV2(d);if(!d.settings.shiftTpl)d.settings.shiftTpl=DEF_SHIFTS();if(d.settings.graceMin==null)d.settings.graceMin=5;d.shifts=d.shifts||[];d.payroll=d.payroll||{};
-  (d.users||[]).forEach(u=>{if(u.role!=='staff')return;if(!u.empType)u.empType=u.id==='u3'?'extra':'full';if(!u.defShift)u.defShift=u.empType==='extra'?'E':'M';if(!u.workDays)u.workDays=[1,2,3,4,5,6]});
+  (d.users||[]).forEach(u=>{if(!isStaffR(u))return;if(!u.empType)u.empType=u.id==='u3'?'extra':'full';if(!u.defShift)u.defShift=u.empType==='extra'?'E':'M';if(!u.workDays)u.workDays=[1,2,3,4,5,6]});
   d.products=(d.goods||[]).filter(g=>g.active!==false).map(g=>g.name);
   d.settings.member=Object.assign({bahtPerPoint:25,bdayPerk:'รับ Croissant ฟรี 1 ชิ้น (1 ครั้งในเดือนเกิด)',
     tiers:[{name:'Member',min:0,mult:1,cls:'neu'},{name:'Silver',min:5000,mult:1.25,cls:'olive'},{name:'Gold',min:15000,mult:1.5,cls:'terra'}],
@@ -344,7 +344,10 @@ function load(){if(LIVE)return emptyState();try{const r=localStorage.getItem(KEY
 function save(){DIRTY++;if(LIVE){clearTimeout(save._t);save._t=setTimeout(flush,300);setSync('pending');return}try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 S=load();
 const U=id=>S.users.find(u=>u.id===id)||{name:'(ลบแล้ว)',pos:''};
-const isOwner=()=>ME&&ME.role==='owner';
+const isOwner=()=>ME&&(ME.role==='owner'||ME.role==='admin');   // สิทธิ์บริหาร (เจ้าของ + แอดมิน)
+const isBoss=()=>ME&&ME.role==='owner';                           // เฉพาะเจ้าของ: เงินเดือน/ค่าแรง/ผู้ใช้
+function isStaffR(u){return !!u&&(u.role==='staff'||u.role==='admin')}         // คนที่ลงเวลา/รับค่าจ้าง
+const ROLE_TH={owner:'เจ้าของ',admin:'แอดมิน',staff:'พนักงาน'};
 
 /* ---------- icons ---------- */
 const I={
@@ -378,13 +381,13 @@ const NAV=[
  {k:'wholesale',t:'ลูกค้าส่ง',i:'truck',g:'ลูกค้า'},
  {k:'members',t:'สมาชิก',i:'member'},
  {k:'sales',t:'ยอดขาย',i:'sales',own:1,g:'ตัวเลขร้าน'},
- {k:'pnl',t:'กำไร-ขาดทุน',i:'pnl',own:1},
+ {k:'pnl',t:'กำไร-ขาดทุน',i:'pnl',own:2},
  {k:'leave',t:'ลา / OT',i:'leave',g:'พนักงาน'},
- {k:'payroll',t:'เงินเดือน',i:'wallet',own:1},
- {k:'otcalc',t:'คำนวณ OT',i:'time',own:1},
+ {k:'payroll',t:'เงินเดือน',i:'wallet',own:2},
+ {k:'otcalc',t:'คำนวณ OT',i:'time',own:2},
  {k:'shifts',t:'ตารางกะ',i:'cal',sh:1},
  {k:'menu',t:'เมนูสินค้า',i:'menu',own:1,g:'ตั้งค่า'},
- {k:'staff',t:'พนักงาน & ตั้งค่า',i:'staff',own:1}];
+ {k:'staff',t:'พนักงาน & ตั้งค่า',i:'staff',own:2}];
 
 /* ---------- UI helpers ---------- */
 function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),2200)}
@@ -460,11 +463,12 @@ function startApp(){
   const h=location.hash.slice(1);
   go(allowed(h)?h:(isOwner()?'dashboard':'time'));
 }
-function allowed(k){const n=NAV.find(x=>x.k===k);return n&&(!n.own||isOwner())}
+const navOK=n=>!n.own||(n.own===2?isBoss():isOwner());
+function allowed(k){const n=NAV.find(x=>x.k===k);return n&&navOK(n)}
 function go(k){if(!allowed(k))k=isOwner()?'dashboard':'time';route=k;if(location.hash.slice(1)!==k)location.hash=k;render()}
 window.addEventListener('hashchange',()=>{if(ME){const k=location.hash.slice(1);if(k!==route)go(k)}});
 function renderShell(){
-  const items=NAV.filter(n=>(!n.own||isOwner())&&!n.hide&&(!n.sh||useShifts()||route==='shifts')); const pc=isOwner()?pendingCount():0;
+  const items=NAV.filter(n=>navOK(n)&&!n.hide&&(!n.sh||useShifts()||route==='shifts')); const pc=isOwner()?pendingCount():0;
   const link=n=>`<a href="#${n.k}" class="${route===n.k?'on':''}">${I[n.i]}<span>${n.t}</span>${n.k==='leave'&&pc?`<span class="badge">${pc}</span>`:''}</a>`;
   let lastG='';document.getElementById('nav').innerHTML=NAV.map((n,i)=>{const g=n.g||(NAV.slice(0,i).reverse().find(x=>x.g)||{}).g||'';if(!items.includes(n))return '';const h=g!==lastG?`<div class="nav-g">${g}</div>`:'';lastG=g;return h+link(n)}).join('');
   document.getElementById('bnav').innerHTML=items.map(link).join('');
@@ -487,7 +491,7 @@ VIEWS.dashboard=()=>{
   const hasT=SL().some(s=>s.date===t), e=hasT?t:yd; // ถ้ายังไม่ลงยอดวันนี้ เทียบถึงเมื่อวาน
   const sToday=sumSales(t,t), sYd=sumSales(yd,yd), sW=sumSales(ws,t), sPW=e<ws?0:sumSales(pws,addDays(pws,daysBetween(ws,e)-1));
   const sM=sumSales(ms,t), sPM=e<ms?0:sumSales(pms,addDays(pms,+e.slice(8)-1)), bM=billsSum(ms,t);
-  const staff=S.users.filter(u=>u.role==='staff');
+  const staff=S.users.filter(isStaffR);
   const att=staff.map(u=>{const a=S.attendance.find(x=>x.uid===u.id&&x.date===t);const lv=S.leaves.find(l=>l.uid===u.id&&l.status==='approved'&&l.from<=t&&l.to>=t);return {u,a,lv}});
   const inNow=att.filter(x=>x.a&&!x.a.out).length;
   const low=S.items.filter(i=>stockLevel(i)==='low');
@@ -631,7 +635,7 @@ function dayMap(d){const pts=[];S.attendance.filter(a=>a.date===d).forEach(a=>{c
   <div class="row end" style="margin-top:12px"><button class="btn" onclick="closeModal()">ปิด</button></div>`,460)}
 const offsite=a=>(a.inLoc&&!a.inLoc.ok)||(a.outLoc&&!a.outLoc.ok);
 function timeOwner(){
-  const d=ui.timeDate, mo=ui.timeMonth; const staff=S.users.filter(u=>u.role==='staff');
+  const d=ui.timeDate, mo=ui.timeMonth; const staff=S.users.filter(isStaffR);
   const rows=staff.map(u=>{const a=S.attendance.find(x=>x.uid===u.id&&x.date===d);const lv=S.leaves.find(l=>l.uid===u.id&&l.status==='approved'&&l.from<=d&&l.to>=d);return {u,a,lv}});
   const sum=staff.map(u=>{const m=S.attendance.filter(x=>x.uid===u.id&&x.date.startsWith(mo));
     const dim=[...Array(31)].map((_,i)=>mo+'-'+pad(i+1)).filter(x=>x.slice(0,7)===mo&&!isNaN(new Date(x+'T00:00'))&&x<=today()),sched=dim.filter(x=>shiftOf(u.id,x)).length,abs=dim.filter(x=>shiftOf(u.id,x)&&x<today()&&!m.some(a=>a.date===x)&&!S.leaves.some(l=>l.uid===u.id&&l.status==='approved'&&l.from<=x&&l.to>=x)).length;
@@ -699,7 +703,7 @@ function payCalc(mo,uid){const p=PR()[uid];if(!p||!(+p.rate))return null;const s
   const ssoAmt=p.sso?Math.min(sso.cap,Math.round((base-unpaid)*sso.rate/100)):0,adv=+sl.adv||0,other=+sl.other||0,net=r2(gross-ssoAmt-adv-other);
   return {p,sl,days:p.type==='shift'||p.type==='hourly'?days.filter(d=>d.hrs>0).length:att.length,dayRows:days,payH,hrs,hourly,proDays,base,otH,otRate,otPay,bonus,allow,unpaid,gross,ssoAmt,adv,other,net}}
 const TYPE_TH={monthly:'รายเดือน',daily:'รายวัน',hourly:'รายชั่วโมง (ตามเวลาจริง)',shift:'พาร์ทไทม์ตามกะ'};
-VIEWS.payroll=()=>{const mo=ui.payMo||(ui.payMo=today().slice(0,7)),staff=S.users.filter(u=>u.role==='staff'),rows=staff.map(u=>({u,c:payCalc(mo,u.id)}));
+VIEWS.payroll=()=>{const mo=ui.payMo||(ui.payMo=today().slice(0,7)),staff=S.users.filter(isStaffR),rows=staff.map(u=>({u,c:payCalc(mo,u.id)}));
   const has=rows.filter(r=>r.c),T=k=>has.reduce((t,r)=>t+r.c[k],0),paid=has.filter(r=>r.c.sl.paid);
   return head('เงินเดือน','คำนวณเงินเดือน + OT + รายการเพิ่ม/หัก · ทำสลิปเงินเดือน · บันทึกการจ่าย',`<input type="month" value="${mo}" onchange="ui.payMo=this.value;rerender()" style="width:auto"><button class="btn" onclick="payerForm()">🏢 ข้อมูลบริษัท / ลายเซ็น</button><button class="btn p" onclick="printPick()">🖨 พิมพ์ใบจ่ายค่าจ้าง</button>`)+
   (!shiftsOK()?'<div class="note mb" style="background:var(--warn-l)">⚠ ต้องอัปเดตโค้ด Apps Script เป็นเวอร์ชันล่าสุดก่อน จึงจะบันทึกเงินเดือนได้</div>':'')+
@@ -790,7 +794,7 @@ function bahtText(n){n=Math.round(n*100)/100;const D=['','หนึ่ง','ส�
   const rd=x=>{let s='',str=String(x);if(x>=1e6)return rd(Math.floor(x/1e6))+'ล้าน'+(x%1e6?rd(x%1e6):'');const L=str.length;
     for(let i=0;i<L;i++){const d=+str[i],pos=L-i-1;if(!d)continue;if(pos===1&&d===1)s+='สิบ';else if(pos===1&&d===2)s+='ยี่สิบ';else if(pos===0&&d===1&&L>1)s+='เอ็ด';else s+=D[d]+P[pos]}return s};
   const b=Math.floor(n),st=Math.round((n-b)*100);return (b?rd(b)+'บาท':'')+(st?rd(st)+'สตางค์':'ถ้วน')}
-function printPick(){const mo=ui.payMo,L=S.users.filter(u=>u.role==='staff'&&payCalc(mo,u.id));if(!L.length)return toast('ยังไม่มีพนักงานที่ตั้งเงินเดือน');
+function printPick(){const mo=ui.payMo,L=S.users.filter(u=>isStaffR(u)&&payCalc(mo,u.id));if(!L.length)return toast('ยังไม่มีพนักงานที่ตั้งเงินเดือน');
   modal(`<h2>🖨 พิมพ์ใบจ่ายค่าจ้าง — ${thMonth(mo)}</h2><h3 style="margin:4px 0 6px">เลือกพนักงาน</h3>
    ${L.map(u=>{const c=payCalc(mo,u.id);return `<label class="list-item" style="cursor:pointer"><input type="checkbox" class="ppU" value="${u.id}" checked style="width:auto"><div class="sp"><b>${esc(u.name)}</b><div class="muted" style="font-size:12px">${TYPE_TH[c.p.type]} · สุทธิ ฿${money(c.net)}</div></div></label>`}).join('')}
    <h3 style="margin:12px 0 6px">รูปแบบ</h3>
@@ -871,7 +875,7 @@ function paySlip(uid){payPrint([uid],'slip')}
 
 /* ================= คำนวณ OT (เจ้าของ) ================= */
 const OT_ROUND={'30':'ปัดลงทุก 30 นาที','15':'ปัดลงทุก 15 นาที','60':'ปัดลงทุก 1 ชม.','0':'ไม่ปัด (ตามจริง)'};
-function otCfg(){const c=ui.otc||(ui.otc={});const staff=S.users.filter(u=>u.role==='staff');
+function otCfg(){const c=ui.otc||(ui.otc={});const staff=S.users.filter(isStaffR);
   if(!c.uid||!staff.some(u=>u.id===c.uid))c.uid=(staff[0]||{}).id;c.mo=c.mo||today().slice(0,7);
   if(c.std==null)c.std=+S.settings.stdHours||8;if(c.brk==null)c.brk=+S.settings.breakHours||1;if(c.rnd==null)c.rnd=S.settings.otRound??'30';return c}
 function otRoundH(h,r){r=+r;if(!r)return Math.round(h*100)/100;const step=r/60;return Math.floor(h/step+1e-9)*step}
@@ -881,7 +885,7 @@ function otRows(c){return S.attendance.filter(a=>a.uid===c.uid&&a.date.startsWit
   const net=stay>5?stay-c.brk:stay,ex=Math.max(0,net-c.std);return {a,stay,net,ex,ot:otRoundH(ex,c.rnd),appr,pend,reqs}})}
 function otRate(uid){const p=PR()[uid];if(!p||!(+p.rate))return null;const hourly=p.type==='monthly'?p.rate/30/8:p.type==='daily'?p.rate/8:+p.rate;return hourly*(+p.otx||1.5)}
 const hmm=h=>{const m=Math.round(h*60);return Math.floor(m/60)+':'+String(m%60).padStart(2,'0')};
-VIEWS.otcalc=()=>{const c=otCfg(),staff=S.users.filter(u=>u.role==='staff'),R=otRows(c),u=U(c.uid)||{};
+VIEWS.otcalc=()=>{const c=otCfg(),staff=S.users.filter(isStaffR),R=otRows(c),u=U(c.uid)||{};
   const ok=R.filter(r=>r.ot!=null),tot=ok.reduce((t,r)=>t+r.ot,0),ex=ok.reduce((t,r)=>t+r.ex,0),appr=R.reduce((t,r)=>t+r.appr,0),rate=otRate(c.uid);
   const bad=R.filter(r=>r.flag);
   const sel=(id,opts,v,on)=>`<select id="${id}" onchange="${on}">${opts.map(([k,t])=>`<option value="${k}" ${String(k)===String(v)?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
@@ -934,7 +938,7 @@ VIEWS.leave=()=>{
   ${ot.map(o=>`<tr>${own?`<td><b>${esc(U(o.uid).name)}</b></td>`:''}<td>${thDate(o.date)}</td><td class="n">${num(o.hours)}</td><td>${esc(o.reason)}</td><td>${statusPill(o.status)}</td><td class="n" style="white-space:nowrap">${act('ot',o)}</td></tr>`).join('')||`<tr><td colspan="6" class="empty">ยังไม่มีคำขอ OT</td></tr>`}
   </table></div></div>`;
 };
-function whoField(){return isOwner()?`<label class="f"><span>พนักงาน</span><select id="fWho">${S.users.filter(u=>u.role==='staff').map(u=>`<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select></label>`:''}
+function whoField(){return isOwner()?`<label class="f"><span>พนักงาน</span><select id="fWho">${S.users.filter(isStaffR).map(u=>`<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select></label>`:''}
 function openLeave(){const t=today();
   modal(`<h2>ขอลา</h2>${whoField()}<label class="f"><span>ประเภทการลา</span><select id="lType">${Object.keys(S.settings.quota).map(k=>`<option>${k}</option>`).join('')}</select></label>
   <div class="grid g2"><label class="f"><span>ตั้งแต่</span><input type="date" id="lFrom" value="${t}"></label><label class="f"><span>ถึง</span><input type="date" id="lTo" value="${t}"></label></div>
@@ -1012,7 +1016,7 @@ VIEWS.report=()=>{
   let list=(own?S.reports:S.reports.filter(r=>r.uid===ME.id)).slice().sort((a,b)=>b.date.localeCompare(a.date)||b.at.localeCompare(a.at));
   if(ui.repDate)list=list.filter(r=>r.date===ui.repDate);
   const mineToday=S.reports.find(r=>r.uid===ME.id&&r.date===t);
-  const staff=S.users.filter(u=>u.role==='staff'); const yd=addDays(t,-1);
+  const staff=S.users.filter(isStaffR); const yd=addDays(t,-1);
   const missing=own?staff.filter(u=>!S.reports.some(r=>r.uid===u.id&&r.date===t)):[];
   return head('รายงานการทำงานประจำวัน',own?'ดูรายงานของทีมแต่ละวัน':'สรุปงานที่ทำวันนี้ก่อนออกงาน',
     `<input type="date" value="${ui.repDate}" style="width:auto" onchange="ui.repDate=this.value;rerender()" title="กรองตามวันที่">${ui.repDate?`<button class="btn g sm" onclick="ui.repDate='';rerender()">ล้าง</button>`:''}<button class="btn p" onclick="openReport()">${!own&&mineToday?'แก้ไขรายงานวันนี้':'+ เขียนรายงาน'}</button>`)+`
@@ -1096,7 +1100,7 @@ function sumUp(){const e=document.getElementById('sSum');if(e)e.value='฿'+mone
 VIEWS.staff=()=>{const st=S.settings;
   return head('พนักงาน & ตั้งค่า','จัดการผู้ใช้ PIN กะงาน โควตาวันลา และสินค้า',isAdmin()?`<button class="btn p" onclick="editUser()">+ เพิ่มพนักงาน</button>`:'')+`
   <div class="card mb"><h3>ผู้ใช้งาน</h3><div class="tbl"><table><tr><th>ชื่อ</th><th>ตำแหน่ง</th><th>สิทธิ์</th><th>PIN ${isAdmin()?`<button class="btn sm g" onclick="togglePins()" style="padding:0 6px">${ui.showPins?'🙈 ซ่อน':'👁 แสดง'}</button>`:''}</th><th></th></tr>
-  ${S.users.map(u=>`<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.pos)}</td><td>${u.role==='owner'?'<span class="pill terra">เจ้าของ</span>':'<span class="pill neu">พนักงาน</span>'}</td><td class="en">${pinCell(u)}</td><td class="n"><button class="btn sm g" onclick="editUser('${u.id}')">แก้ไข</button></td></tr>`).join('')}</table></div>
+  ${S.users.map(u=>`<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.pos)}</td><td>${u.role==='owner'?'<span class="pill terra">เจ้าของ</span>':u.role==='admin'?'<span class="pill warn">แอดมิน</span>':'<span class="pill neu">พนักงาน</span>'}</td><td class="en">${pinCell(u)}</td><td class="n"><button class="btn sm g" onclick="editUser('${u.id}')">แก้ไข</button></td></tr>`).join('')}</table></div>
   ${isAdmin()?'<div class="note" style="margin-top:12px;background:var(--terra-l)">🔒 เฉพาะอ๊อฟที่เห็น PIN ของทุกคน และตั้ง/รีเซ็ต PIN ให้คนอื่นได้ — เมื่อใครเปลี่ยน PIN เอง ระบบจะบันทึก PIN ใหม่ไว้ให้ที่นี่</div>':''}
   <div class="note" style="margin-top:12px">พนักงานเห็นเฉพาะ: ลงเวลา, ขอลา/OT, สต็อก (รับเข้า/เบิกใช้ ไม่เห็นต้นทุน), รายงานประจำวันของตัวเอง — ไม่เห็นยอดขายและแดชบอร์ด</div></div>
   <div class="card mb"><h3>📍 ตำแหน่งร้าน (GPS สำหรับลงเวลา)${G().lat!=null?`<span class="r"><a href="${mapUrl(G())}" target="_blank" style="color:var(--terra)">ดูบนแผนที่ →</a></span>`:''}</h3>
@@ -1141,18 +1145,18 @@ function pinCell(u){if(!isAdmin())return '••••';if(!ui.showPins)return '
 async function togglePins(){ui.showPins=!ui.showPins;if(ui.showPins&&LIVE){try{const r=await api('listPins');PINS={};Object.keys(r.pins).forEach(k=>{if(r.pins[k].pin)PINS[k]=r.pins[k].pin})}catch(e){ui.showPins=false;return toast(e.message)}}if(!ui.showPins)PINS={};rerender()}
 function editUser(id){if(!id&&!isAdmin())return toast('เพิ่มผู้ใช้ได้เฉพาะอ๊อฟ');const u=id?S.users.find(x=>x.id===id):{name:'',pos:'',role:'staff',pin:''};
   modal(`<h2>${id?'แก้ไข':'เพิ่ม'}ผู้ใช้</h2><div class="grid g2"><label class="f"><span>ชื่อเล่น</span><input id="uN" value="${esc(u.name)}"></label><label class="f"><span>ชื่อ–นามสกุลจริง</span><input id="uFN" value="${esc(u.fullName||'')}" placeholder="ใช้ในใบจ่ายค่าจ้าง"></label></div><label class="f"><span>ตำแหน่ง</span><input id="uP" value="${esc(u.pos)}" placeholder="เช่น เบเกอร์, หน้าร้าน"></label>
-  <div class="grid g2"><label class="f"><span>สิทธิ์</span><select id="uR"><option value="staff" ${u.role==='staff'?'selected':''}>พนักงาน</option><option value="owner" ${u.role==='owner'?'selected':''}>เจ้าของ / ผู้จัดการ</option></select></label>
+  <div class="grid g2"><label class="f"><span>สิทธิ์</span><select id="uR"><option value="staff" ${u.role==='staff'?'selected':''}>พนักงาน</option><option value="admin" ${u.role==='admin'?'selected':''}>แอดมิน (ไม่เห็นเงินเดือน)</option><option value="owner" ${u.role==='owner'?'selected':''}>เจ้าของ / ผู้จัดการ</option></select></label>
   ${isAdmin()?`<label class="f"><span>${id?'PIN (แก้เพื่อรีเซ็ต)':'PIN (4–6 หลัก)'}</span><input id="uPin" inputmode="numeric" maxlength="6" value="${esc(id?(LIVE?(PINS[id]||''):(u.pin||'')):'')}" placeholder="${id&&LIVE&&!PINS[id]?'ไม่ทราบ PIN — ใส่เพื่อรีเซ็ต':''}"></label>`:'<div class="hint" style="align-self:end;margin-bottom:12px">PIN ตั้งได้เฉพาะอ๊อฟ</div>'}</div>
-  <div id="uStaffBox" style="${u.role==='staff'?'':'display:none'}"><div class="grid g2"><label class="f"><span>ประเภทพนักงาน</span><select id="uE"><option value="full" ${u.empType!=='extra'?'selected':''}>ประจำ</option><option value="extra" ${u.empType==='extra'?'selected':''}>Extra / Part-time</option></select></label>
+  <div id="uStaffBox" style="${isStaffR(u)?'':'display:none'}"><div class="grid g2"><label class="f"><span>ประเภทพนักงาน</span><select id="uE"><option value="full" ${u.empType!=='extra'?'selected':''}>ประจำ</option><option value="extra" ${u.empType==='extra'?'selected':''}>Extra / Part-time</option></select></label>
    <label class="f"><span>กะปกติ</span><select id="uS">${(S.settings.shiftTpl||[]).map(t=>`<option value="${t.id}" ${(u.defShift||'M')===t.id?'selected':''}>${esc(t.name)} ${t.start}–${t.end}</option>`).join('')}</select></label></div>
    <label class="f"><span>วันทำงานปกติ</span></label><div class="row mb" style="gap:6px">${DOWS.map((d,i)=>`<label class="pill neu" style="cursor:pointer;padding:5px 10px"><input type="checkbox" class="uWD" value="${i}" ${(u.workDays||[1,2,3,4,5,6]).includes(i)?'checked':''} style="width:auto;margin-right:4px">${d}</label>`).join('')}</div></div>
   <div class="row end">${id&&id!==ME.id?'<button class="btn g danger" id="uDel">ลบ</button><span class="sp"></span>':''}<button class="btn" onclick="closeModal()">ยกเลิก</button><button class="btn p" id="uOk">บันทึก</button></div>`);
-  document.getElementById('uR').onchange=e=>document.getElementById('uStaffBox').style.display=e.target.value==='staff'?'':'none';
+  document.getElementById('uR').onchange=e=>document.getElementById('uStaffBox').style.display=e.target.value==='owner'?'none':'';
   document.getElementById('uOk').onclick=async()=>{const pe=document.getElementById('uPin'),p0=pe?pe.value.trim():'';if(!val('uN').trim())return toast('ระบุชื่อ');
     const orig=id?(LIVE?(PINS[id]||''):(u.pin||'')):'',p=(isAdmin()&&p0&&p0!==orig)?p0:'';
     if(isAdmin()&&(!id||p0)&&!/^\d{4,6}$/.test(p0))return toast('PIN ต้องเป็นตัวเลข 4–6 หลัก');
     if(id===ME.id&&val('uR')!=='owner'&&S.users.filter(x=>x.role==='owner').length<2)return toast('ต้องมีเจ้าของร้านอย่างน้อย 1 คน');
-    const o={name:val('uN').trim(),fullName:val('uFN').trim(),pos:val('uP').trim(),role:val('uR')};if(o.role==='staff'){o.empType=val('uE');o.defShift=val('uS');o.workDays=[...document.querySelectorAll('.uWD:checked')].map(x=>+x.value)}if(!LIVE&&p)o.pin=p;
+    const o={name:val('uN').trim(),fullName:val('uFN').trim(),pos:val('uP').trim(),role:val('uR')};if(isStaffR(o)){o.empType=val('uE');o.defShift=val('uS');o.workDays=[...document.querySelectorAll('.uWD:checked')].map(x=>+x.value)}if(!LIVE&&p)o.pin=p;
     let uidv=id;if(id)Object.assign(u,o);else{uidv=uid();S.users.push({id:uidv,...o})}
     save();closeModal();rerender();
     if(LIVE&&p){try{await flush();await api('setPin',{uid:uidv,pin:p});PINS[uidv]=p;rerender();toast('บันทึกแล้ว — ตั้ง PIN ใหม่เรียบร้อย')}catch(e){toast('บันทึกข้อมูลแล้ว แต่ตั้ง PIN ไม่สำเร็จ: '+e.message)}}else toast('บันทึกแล้ว')};
@@ -1771,11 +1775,11 @@ const useShifts=()=>S.settings.useShifts!==false;
 function shiftOf(uid,date){return useShifts()?shiftRaw(uid,date):null}
 function shiftRaw(uid,date){const r=S.shifts.find(x=>x.uid===uid&&x.date===date);
   if(r){if(r.tpl==='OFF')return null;const t=tplOf(r.tpl)||{};return {tpl:r.tpl,name:r.tpl==='C'?'กะพิเศษ':t.name,start:r.start||t.start,end:r.end||t.end,brk:r.brk??t.brk??S.settings.breakHours,color:t.color||'#5C6055',note:r.note,custom:true}}
-  const u=S.users.find(x=>x.id===uid);if(!u||u.role!=='staff')return null;const dow=new Date(date+'T00:00').getDay();
+  const u=S.users.find(x=>x.id===uid);if(!isStaffR(u))return null;const dow=new Date(date+'T00:00').getDay();
   if(!(u.workDays||[1,2,3,4,5,6]).includes(dow))return null;const t=tplOf(u.defShift||'M');if(!t)return null;return {tpl:t.id,name:t.name,start:t.start,end:t.end,brk:t.brk,color:t.color}}
 const shiftHrs=s=>s?Math.max(0,(toMin(s.end)-toMin(s.start))/60-(+s.brk||0)):0;
 const shiftPill=s=>s?`<span class="pill" style="background:${s.color}22;color:${s.color};border:1px solid ${s.color}55">${esc(s.name)} ${s.start}–${s.end}</span>`:(useShifts()?'<span class="pill neu">หยุด</span>':'<span class="muted">—</span>');
-VIEWS.shifts=()=>{const own=isOwner(),ws=ui.wkStart||weekStart(today()),days=[...Array(7)].map((_,i)=>addDays(ws,i)),staff=S.users.filter(u=>u.role==='staff'),t=today();
+VIEWS.shifts=()=>{const own=isOwner(),ws=ui.wkStart||weekStart(today()),days=[...Array(7)].map((_,i)=>addDays(ws,i)),staff=S.users.filter(isStaffR),t=today();
   return head('ตารางกะ',own?'จัดกะรายวันของพนักงาน · สลับกะ · คัดลอกจากสัปดาห์ก่อน':'ตารางกะของทีม (แก้ไขได้เฉพาะผู้จัดการ)',
     (own?`<label class="row" style="gap:6px;font-size:14px;cursor:pointer"><input type="checkbox" style="width:auto" ${useShifts()?'checked':''} onchange="setUseShifts(this.checked)"> ใช้ระบบกะ</label>`:'')+(own&&shiftsOK()&&useShifts()?`<button class="btn" onclick="copyWeek('${ws}')">คัดลอกจากสัปดาห์ก่อน</button><button class="btn" onclick="swapForm('${ws}')">⇄ สลับกะ</button>`:''))+
   (!useShifts()?'<div class="note mb" style="background:var(--warn-l)">⏸ ปิดระบบกะอยู่ — ไม่คิดมาสาย / ขาดงาน / ไม่ใช้เวลาเลิกกะ · ระบบนับแค่ชั่วโมงจริงจากเวลาเข้า–ออก (ตารางด้านล่างแสดงไว้เฉยๆ) · ติ๊ก “ใช้ระบบกะ” เพื่อเปิดกลับ</div>':'')+
@@ -1797,11 +1801,11 @@ function shiftForm(uid,d){const s=S.shifts.find(x=>x.uid===uid&&x.date===d),cur=
 function setShift(uid,d,tpl,silent){const id=d+'_'+uid;let r=S.shifts.find(x=>x.id===id);if(!r){r={id,date:d,uid};S.shifts.push(r)}
   r.tpl=tpl;delete r.start;delete r.end;if(tpl==='C'){r.start=val('scS');r.end=val('scE');r.brk=(toMin(r.end)-toMin(r.start))>300?1:0}
   const n=document.getElementById('scN');if(n)r.note=n.value.trim();r.by=ME.id;r.at=new Date().toISOString();if(!silent){save();closeModal();rerender()}}
-function copyWeek(ws){const prev=addDays(ws,-7),staff=S.users.filter(u=>u.role==='staff');
+function copyWeek(ws){const prev=addDays(ws,-7),staff=S.users.filter(isStaffR);
   confirmBox(`คัดลอกกะของสัปดาห์ ${thDate(prev)} มาใส่สัปดาห์นี้? (ทับกะที่จัดไว้แล้วในสัปดาห์นี้)`,()=>{for(let i=0;i<7;i++){const d=addDays(ws,i),pd=addDays(prev,i);
     staff.forEach(u=>{const p=S.shifts.find(x=>x.uid===u.id&&x.date===pd);S.shifts=S.shifts.filter(x=>!(x.uid===u.id&&x.date===d));if(p)S.shifts.push({...p,id:d+'_'+u.id,date:d,note:'',by:ME.id,at:new Date().toISOString()})})}
     save();toast('คัดลอกแล้ว');rerender()})}
-function swapForm(ws){const staff=S.users.filter(u=>u.role==='staff'),o=staff.map(u=>`<option value="${u.id}">${esc(u.name)}</option>`).join('');
+function swapForm(ws){const staff=S.users.filter(isStaffR),o=staff.map(u=>`<option value="${u.id}">${esc(u.name)}</option>`).join('');
   modal(`<h2>⇄ สลับกะ</h2><label class="f"><span>วันที่</span><input type="date" id="swD" value="${today()>=ws?today():ws}"></label>
   <div class="grid g2"><label class="f"><span>คนที่ 1</span><select id="swA">${o}</select></label><label class="f"><span>คนที่ 2</span><select id="swB">${o}</select></label></div>
   <label class="f"><span>เหตุผล</span><input id="swN" placeholder="เช่น ติดธุระ ขอสลับ"></label>
@@ -2081,7 +2085,7 @@ function expForm(id){const e=id?S.expenses.find(x=>x.id===id):{date:today(),desc
   modal(`<h2>${id?'แก้ไขรายจ่าย':'บันทึกรายจ่าย'}</h2>
   <div class="grid g2"><label class="f"><span>วันที่จ่าย</span><input type="date" id="xD" value="${e.date}"></label><label class="f"><span>จำนวนเงิน (บาท) *</span><input type="number" min="0" step="any" id="xA" value="${e.amount}" style="font-size:18px"></label></div>
   <label class="f"><span>จ่ายค่าอะไร *</span><input id="xT" value="${esc(e.desc)}" placeholder="เช่น ซื้อเนยจืด 5 kg ที่แม็คโคร"></label>
-  <div class="grid g2"><label class="f"><span>หมวด</span><select id="xC">${EXP_CATS.map(c=>`<option ${c===e.cat?'selected':''}>${c}</option>`).join('')}</select></label>
+  <div class="grid g2"><label class="f"><span>หมวด</span><select id="xC">${EXP_CATS.filter(c=>isBoss()||c!=='ค่าแรง / OT'||c===e.cat).map(c=>`<option ${c===e.cat?'selected':''}>${c}</option>`).join('')}</select></label>
   <label class="f"><span>ใครเป็นคนจ่าย</span>${own?`<select id="xP">${S.users.map(u=>`<option value="${u.id}" ${u.id===e.payer?'selected':''}>${esc(u.name)}</option>`).join('')}</select>`:`<input disabled value="${esc(ME.name)}"><input type="hidden" id="xP" value="${ME.id}">`}</label></div>
   <label class="f"><span>จ่ายด้วยเงิน</span></label><div class="row mb" style="gap:8px">${Object.entries(PAY_SRC).map(([k,[n]])=>`<label class="pill neu" style="cursor:pointer;padding:7px 12px;font-size:13.5px"><input type="radio" name="xS" value="${k}" ${e.src===k?'checked':''} style="width:auto;margin-right:5px">${n}</label>`).join('')}</div>
   <div class="hint" style="margin:-8px 0 12px">เงินส่วนตัว = ต้องเบิกคืนจากร้าน (เจ้าของร้านกด “เบิกแล้ว” เมื่อคืนเงินแล้ว)</div>

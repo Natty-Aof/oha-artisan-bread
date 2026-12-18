@@ -16,7 +16,7 @@
 
 const TZ = 'Asia/Bangkok';
 const COLLS = ['users','items','moves','sales','attendance','ot','leaves','reports','goods','pmoves','wcust','worders','members','memberTx','expenses','bills','shifts'];
-const API_VERSION = 8;
+const API_VERSION = 9;
 const GEMINI_MODELS = ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite'];  // ลองตามลำดับ
 const OWNER_WRITE = ['users','shifts'];                    // พนักงานแก้ไม่ได้
 const STAFF_HIDDEN = [];                          // (ยอดขาย: พนักงานเห็นเฉพาะของวันนี้ — ดู canSee_)
@@ -24,6 +24,9 @@ const STAFF_DELETE = ['leaves','ot','pmoves','expenses'];    // พนักง�
 const OWNER_KV = ['settings','payroll'];
 const OWNER_KV_READ = ['payroll'];               // ค่าจ้าง: เฉพาะผู้จัดการเห็น
 const SESSION_DAYS = 60;
+// แอดมิน (role 'admin'): สิทธิ์เหมือนเจ้าของ ยกเว้นเรื่องเงินเดือน/ค่าแรง และการจัดการผู้ใช้
+const isMgr_ = u => u.role === 'owner' || u.role === 'admin';
+const isLabor_ = x => !!(x && (x.payroll || x.cat === 'ค่าแรง / OT'));
 const ADMIN_UID = 'u0';                          // อ๊อฟ — ดู/ตั้ง PIN ของทุกคนได้คนเดียว
 const DEFAULT_USERS = [
   ['u4','โอ้','owner','เจ้าของร้าน','5678'],
@@ -136,7 +139,7 @@ const ACTIONS = {
   },
 
   sync(b) {
-    const user = auth_(b.token), owner = user.role === 'owner';
+    const user = auth_(b.token), owner = isMgr_(user), boss = user.role === 'owner';
     const lock = LockService.getScriptLock();
     lock.waitLock(25000);
     try {
@@ -144,19 +147,19 @@ const ACTIONS = {
       let skipped = 0;
       Object.keys(ups).forEach(c => {
         if (COLLS.indexOf(c) < 0) return;
-        if (!owner && OWNER_WRITE.indexOf(c) >= 0) { skipped += ups[c].length; return; }
+        if ((c === 'users' ? !boss : !owner) && OWNER_WRITE.indexOf(c) >= 0) { skipped += ups[c].length; return; }
         const existing = indexRows_(c);
         const list = [];
         ups[c].forEach(rec => {
           if (!rec || !rec.id) return;
           rec.id = String(rec.id);
           const old = existing[rec.id] && !existing[rec.id].del ? JSON.parse(existing[rec.id].json) : null;
-          if (c === 'sales' && user.role !== 'owner') {               // พนักงานลงสรุปยอดได้เฉพาะของวันนี้
+          if (c === 'sales' && !owner) {               // พนักงานลงสรุปยอดได้เฉพาะของวันนี้
             const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
             if (rec.date !== today || (old && old.date !== today)) { skipped++; return; }
             rec.by = user.id;
           }
-          if (c === 'bills' && user.role !== 'owner') {
+          if (c === 'bills' && !owner) {
             const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
             if (old && old.date !== today) { skipped++; return; }        // พนักงานแก้/ยกเลิกบิลย้อนหลังไม่ได้
             rec.by = old ? old.by : user.id;
@@ -170,12 +173,14 @@ const ACTIONS = {
       });
       Object.keys(dels).forEach(c => {
         if (COLLS.indexOf(c) < 0) return;
-        if (!owner && STAFF_DELETE.indexOf(c) < 0) { skipped += dels[c].length; return; }
-        writeRecords_(c, [], dels[c].map(String));
+        if ((c === 'users' ? !boss : !owner) && STAFF_DELETE.indexOf(c) < 0) { skipped += dels[c].length; return; }
+        let ids = dels[c].map(String);
+        if (c === 'expenses' && !boss) { const ex = indexRows_(c); ids = ids.filter(id => { const r = ex[id]; const keep = !(r && !r.del && isLabor_(JSON.parse(r.json))); if (!keep) skipped++; return keep; }); }
+        writeRecords_(c, [], ids);
       });
       const kvUps = [], kvDels = [];
-      Object.keys(b.kv || {}).forEach(k => { if (!owner && OWNER_KV.indexOf(k) >= 0) { skipped++; return; } kvUps.push({ id: k, _v: b.kv[k] }); });
-      (b.kvDel || []).forEach(k => { if (!owner && OWNER_KV.indexOf(k) >= 0) { skipped++; return; } kvDels.push(String(k)); });
+      Object.keys(b.kv || {}).forEach(k => { if ((k === 'payroll' ? !boss : !owner) && OWNER_KV.indexOf(k) >= 0) { skipped++; return; } kvUps.push({ id: k, _v: b.kv[k] }); });
+      (b.kvDel || []).forEach(k => { if ((k === 'payroll' ? !boss : !owner) && OWNER_KV.indexOf(k) >= 0) { skipped++; return; } kvDels.push(String(k)); });
       if (kvUps.length || kvDels.length) writeRecords_('kv', kvUps, kvDels, null, true);
       return { fixed, skipped, ts: Date.now() };
     } finally { lock.releaseLock(); }
@@ -244,7 +249,7 @@ const ACTIONS = {
   photo(b) {
     const user = auth_(b.token);
     const f = DriveApp.getFileById(String(b.id || ''));
-    if (user.role !== 'owner' && f.getName().indexOf(user.id + '_') !== 0) throw new Error('ไม่มีสิทธิ์ดูรูปนี้');
+    if (!isMgr_(user) && f.getName().indexOf(user.id + '_') !== 0) throw new Error('ไม่มีสิทธิ์ดูรูปนี้');
     const blob = f.getBlob();
     return { dataUrl: 'data:' + blob.getContentType() + ';base64,' + Utilities.base64Encode(blob.getBytes()) };
   }
@@ -304,12 +309,14 @@ function scanPrompt_(b) {
 /** พนักงานเห็นเฉพาะรายจ่ายที่ตัวเองจ่าย/บันทึก */
 function canSee_(c, x, user) {
   if (user.role === 'owner') return true;
+  if (user.role === 'admin') return !(c === 'expenses' && isLabor_(x));
   if (c === 'sales') return x.date === Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
   if (c !== 'expenses') return true;
   return x.payer === user.id || x.by === user.id;
 }
 function fixExpense_(rec, old, user) {
-  if (user.role !== 'owner') {
+  if (user.role === 'admin' && (isLabor_(rec) || isLabor_(old))) return null;   // แอดมินแตะรายการค่าแรงไม่ได้
+  if (!isMgr_(user)) {
     if (old && (old.by !== user.id || old.reimbursed)) return null;   // แก้ของคนอื่น/รายการที่เบิกแล้วไม่ได้
     rec.by = old ? old.by : user.id;
     rec.payer = user.id;
@@ -325,7 +332,7 @@ function fixExpense_(rec, old, user) {
 function fixAttendance_(rec, old, user, existing) {
   const nowIso = new Date().toISOString();
   const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
-  if (user.role !== 'owner') {
+  if (!isMgr_(user)) {
     if (rec.uid !== user.id) return null;
     delete rec.editedBy;
     if (!old && Object.keys(existing).some(k => { const x = existing[k]; if (x.del) return false; const a = JSON.parse(x.json); return a.uid === user.id && a.date === today; })) return null; // ลงเวลาเข้าซ้ำในวันเดียวกันไม่ได้
