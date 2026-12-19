@@ -360,6 +360,7 @@ const I={
  staff:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14.5c2.3 0 4 1.5 4.5 4"/></svg>',
  cal:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M7 14h3M14 14h3M7 17.5h3"/></svg>',
  pnl:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>',
+ calc:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8.5 11h.01M12 11h.01M15.5 11h.01M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01M8.5 18h.01M12 18h3.5"/></svg>',
  receipt:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 3h14v18l-2.3-1.6L14.3 21 12 19.4 9.7 21l-2.4-1.6L5 21z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>',
  cart:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 4h2l2.4 11h11.2L21 7H6.2"/><circle cx="9" cy="19.5" r="1.5"/><circle cx="17" cy="19.5" r="1.5"/></svg>',
  wallet:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H18v3"/><path d="M3 7.5V18a2 2 0 0 0 2 2h15V8H5.5A2.5 2.5 0 0 1 3 5.5"/><circle cx="16.5" cy="14" r="1.2" fill="currentColor"/></svg>',
@@ -375,6 +376,7 @@ const NAV=[
  {k:'dsum',t:'สรุปยอดขาย',i:'receipt'},
  {k:'report',t:'รายงานประจำวัน',i:'report'},
  {k:'production',t:'ผลิต & ขาย',i:'bread'},
+ {k:'costing',t:'ต้นทุน & สูตร',i:'calc',own:1},
  {k:'stock',t:'สต็อกวัตถุดิบ',i:'stock'},
  {k:'expenses',t:'รายจ่าย',i:'wallet'},
  {k:'pos',t:'ขายหน้าร้าน',i:'cart',hide:1},
@@ -1872,8 +1874,15 @@ const RIT=id=>S.items.find(i=>i.id===id);
 /* วัตถุดิบที่ใช้ต่อ 1 รอบสูตร → ต่อชิ้น (หน่วยของสต็อก) */
 function recipeUse(g,pcs){const r=g.recipe;if(!r||!(+r.yield>0))return [];
   return (r.rows||[]).map(x=>{const it=x.itemId?RIT(x.itemId):null,f=it?ufac(x.unit,it.unit):null;
-    return {row:x,it,name:it?it.name:x.name,qty:x.qty/r.yield*pcs,unit:x.unit,stockQty:it&&f!=null?x.qty*f/r.yield*pcs:null,stockUnit:it?it.unit:'',cost:it&&f!=null?x.qty*f/r.yield*pcs*(+it.cost||0):0,bad:it&&f==null}})}
-const costPer=g=>isBuy(g)?(+g.cost||0):recipeUse(g,1).reduce((a,x)=>a+x.cost,0);
+    const bf=!it&&+x.buyP>0&&+x.buyQ>0?ufac(x.unit,x.buyU||x.unit):null;
+    return {row:x,it,name:it?it.name:x.name,qty:x.qty/r.yield*pcs,unit:x.unit,stockQty:it&&f!=null?x.qty*f/r.yield*pcs:null,stockUnit:it?it.unit:'',
+      cost:it&&f!=null?x.qty*f/r.yield*pcs*(+it.cost||0):bf!=null?x.qty*bf/(+x.buyQ)*(+x.buyP)/r.yield*pcs:0,bad:it&&f==null}})}
+/* ต้นทุนต่อชิ้น: วัตถุดิบ (+เผื่อเสีย %) + บรรจุภัณฑ์ + ค่าอื่นๆ (แก๊ส/ไฟ/แรง) */
+function costParts(g){if(isBuy(g))return {ing:+g.cost||0,waste:0,pack:0,extra:0,total:+g.cost||0};const r=g.recipe||{};
+  const ing=recipeUse(g,1).reduce((a,x)=>a+x.cost,0),waste=ing*(+r.waste||0)/100,pack=+r.pack||0,extra=+r.extra||0;return {ing,waste,pack,extra,total:ing+waste+pack+extra}}
+const costPer=g=>costParts(g).total;
+const tgtGM=()=>+(S.settings.targetGM||60);
+const sugPrice=c=>c>0?Math.ceil(c/(1-tgtGM()/100)/5)*5:0;
 const fmtQ=(q,u)=>(u==='g'||u==='ml')&&q>=1000?num(q/1000,2)+(u==='g'?' kg':' ลิตร'):num(q,q<10?1:0)+' '+u;
 function usageForDay(date){const m={};sheet(date,true).forEach(r=>{const pcs=r.prod+r.add;if(pcs>0)recipeUse(r.g,pcs).forEach(x=>{if(x.it&&x.stockQty!=null)m[x.it.id]=(m[x.it.id]||0)+x.stockQty})});return m}
 /* ตัดสต็อกวัตถุดิบอัตโนมัติจากยอดผลิตของวันนั้น (คำนวณใหม่ทุกครั้ง ไม่ตัดซ้ำ) */
@@ -1917,7 +1926,7 @@ function editRecipe(gid){const g=GG(gid),r=g.recipe?JSON.parse(JSON.stringify(g.
   <div class="row end">${g.recipe?'<button class="btn g danger" id="rDel">ลบสูตร</button><span class="sp"></span>':''}<button class="btn" onclick="closeModal()">ยกเลิก</button><button class="btn p" id="rOk">บันทึกสูตร</button></div>`,640);
   rcRows();
   document.getElementById('rOk').onclick=()=>{const R=_rcp;R.yield=+val('rY');R.lead=Math.max(0,+val('rL')||0);R.steps=val('rS');R.note=val('rN').trim();
-    R.rows=R.rows.filter(x=>(x.itemId||x.name)&&+x.qty>0).map(x=>({itemId:x.itemId||'',name:x.itemId?'':x.name,qty:+x.qty,unit:x.unit}));
+    R.rows=R.rows.filter(x=>(x.itemId||x.name)&&+x.qty>0).map(x=>({itemId:x.itemId||'',name:x.itemId?'':x.name,qty:+x.qty,unit:x.unit,...(!x.itemId&&+x.buyP>0?{buyP:+x.buyP,buyQ:+x.buyQ||1,buyU:x.buyU||x.unit}:{})}));
     if(!(R.yield>0))return toast('ระบุจำนวนที่ทำได้ต่อรอบ');if(!R.rows.length)return toast('ใส่วัตถุดิบอย่างน้อย 1 รายการ');
     const bad=R.rows.find(x=>x.itemId&&ufac(x.unit,RIT(x.itemId).unit)==null);if(bad)return toast(`หน่วย ${bad.unit} แปลงเป็นหน่วยสต็อก ${RIT(bad.itemId).unit} ไม่ได้ — เลือกหน่วยใหม่`);
     g.recipe=R;save();closeModal();toast('บันทึกสูตรแล้ว');rerender()};
@@ -1932,6 +1941,84 @@ function rcCost(){const e=document.getElementById('rCost');if(!e)return;const g=
 function quickItem(){const html=document.getElementById('rRows');
   const box=document.createElement('div');box.className='note';box.style.marginBottom='8px';box.innerHTML=`<div class="grid" style="grid-template-columns:1fr 80px 90px auto;gap:6px"><input id="qiN" placeholder="ชื่อวัตถุดิบ"><select id="qiU">${['kg','g','ลิตร','ml','ฟอง','ชิ้น'].map(u=>`<option>${u}</option>`).join('')}</select><input id="qiC" type="number" step="any" placeholder="ต้นทุน/หน่วย"><button class="btn sm p" id="qiOk">เพิ่ม</button></div>`;
   html.parentNode.insertBefore(box,html.nextSibling);document.getElementById('qiOk').onclick=()=>{const nm=val('qiN').trim();if(!nm)return toast('ใส่ชื่อ');const it={id:uid(),name:nm,cat:'อื่นๆ',unit:val('qiU'),qty:0,min:0,cost:+val('qiC')||0};S.items.push(it);_rcp.rows.push({itemId:it.id,name:'',qty:'',unit:it.unit==='kg'?'g':it.unit==='ลิตร'?'ml':it.unit});box.remove();rcRows();toast('เพิ่ม '+nm+' ในสต็อกแล้ว')}}
+/* ================= ต้นทุน & สูตร (COSTING) ================= */
+const DRAFTS=()=>S.settings.costDrafts||(S.settings.costDrafts=[]);
+const gmPill=(m,ok=true)=>`<span class="pill ${!ok?'neu':m>=60?'good':m>=40?'warn':'bad'}">${ok?m.toFixed(0)+'%':'—'}</span>`;
+VIEWS.costing=()=>{const L=GA().map(g=>{const c=costParts(g),has=isBuy(g)?c.total>0:!!g.recipe,m=g.price&&has?(g.price-c.total)/g.price*100:0;return {g,c,has,m}});
+  const ok=L.filter(x=>x.has&&x.g.price),avg=ok.length?ok.reduce((a,x)=>a+x.m,0)/ok.length:0,low=ok.filter(x=>x.m<40),miss=L.filter(x=>!x.has),zeroIt=S.items.filter(i=>!(+i.cost>0)&&GA().some(g=>g.recipe&&(g.recipe.rows||[]).some(r=>r.itemId===i.id)));
+  const D=DRAFTS();
+  return head('ต้นทุน & สูตร','คำนวณต้นทุนต่อชิ้นจากสูตร (วัตถุดิบ + เผื่อเสีย + บรรจุภัณฑ์ + ค่าอื่นๆ) และราคาขายที่ควรตั้ง',`<button class="btn p" onclick="costEdit('new')">+ คำนวณสูตรใหม่</button>`)+`
+  <div class="grid g4 mb"><div class="card kpi"><div class="lb">สินค้าที่มีต้นทุนแล้ว</div><div class="v">${L.length-miss.length}<small> / ${L.length}</small></div></div>
+   <div class="card kpi"><div class="lb">กำไรขั้นต้นเฉลี่ย</div><div class="v">${ok.length?avg.toFixed(0):'—'}<small>%</small></div></div>
+   <div class="card kpi"><div class="lb">กำไรต่ำกว่า 40%</div><div class="v" style="${low.length?'color:var(--bad)':''}">${low.length}<small> รายการ</small></div></div>
+   <div class="card kpi"><div class="lb">เป้ากำไรขั้นต้น</div><div class="v"><input type="number" min="1" max="95" value="${tgtGM()}" style="width:80px;font:inherit;font-size:26px;padding:2px 6px" onchange="S.settings.targetGM=Math.min(95,Math.max(1,+this.value||60));save();rerender()"><small>%</small></div></div></div>
+  ${zeroIt.length?`<div class="note mb">⚠ วัตถุดิบในสูตรที่ยังไม่มีราคา: ${zeroIt.map(i=>`<a href="javascript:void 0" onclick="editItem('${i.id}')">${esc(i.name)}</a>`).join(', ')} — ต้นทุนจะต่ำกว่าความจริงจนกว่าจะใส่ราคาในหน้าสต็อก</div>`:''}
+  <div class="card mb"><h3>ต้นทุนต่อชิ้น รายสินค้า<span class="r">ราคาแนะนำ = ต้นทุน ÷ (1 − ${tgtGM()}%) ปัดขึ้นทีละ 5 บาท</span></h3><div class="tbl"><table>
+   <tr><th>สินค้า</th><th class="n">วัตถุดิบ</th><th class="n">เผื่อเสีย</th><th class="n">บรรจุภัณฑ์</th><th class="n">อื่นๆ</th><th class="n">ต้นทุน/ชิ้น</th><th class="n">ราคาขาย</th><th class="n">กำไร/ชิ้น</th><th class="n">%</th><th class="n">ราคาแนะนำ</th><th></th></tr>
+   ${L.map(({g,c,has,m})=>`<tr><td><div class="row" style="gap:10px;flex-wrap:nowrap">${thumb(g,32)}<div><b>${esc(g.name)}</b><div style="font-size:12px;color:var(--muted)">${isBuy(g)?'ซื้อมาขาย':g.recipe?`สูตร ${g.recipe.yield} ${esc(g.unit)} · ${(g.recipe.rows||[]).length} วัตถุดิบ`:'<span style="color:#b4532a">ยังไม่มีสูตร</span>'}</div></div></div></td>
+    ${has?`<td class="n">${num(c.ing,2)}</td><td class="n">${c.waste?num(c.waste,2):'—'}</td><td class="n">${c.pack?num(c.pack,2):'—'}</td><td class="n">${c.extra?num(c.extra,2):'—'}</td><td class="n"><b>฿${num(c.total,2)}</b></td>`:'<td class="n" colspan="5" style="color:var(--muted)">—</td>'}
+    <td class="n">${g.price?'฿'+money(g.price):'<span style="color:#b4532a">ยังไม่ตั้ง</span>'}</td><td class="n">${has&&g.price?'฿'+num(g.price-c.total,2):'—'}</td><td class="n">${gmPill(m,has&&!!g.price)}</td>
+    <td class="n">${has&&c.total?`<b class="en">฿${money(sugPrice(c.total))}</b>`:'—'}</td>
+    <td class="n" style="white-space:nowrap">${isBuy(g)?`<button class="btn sm g" onclick="editGood('${g.id}')">แก้ทุน</button>`:`<button class="btn sm" onclick="costEdit('g:${g.id}')">${g.recipe?'คำนวณ / แก้สูตร':'+ ใส่สูตร'}</button>`}</td></tr>`).join('')}</table></div></div>
+  <div class="card"><h3>สูตรที่ยังไม่อยู่ในเมนู<span class="r">ทดลองสูตร · ไส้ · โดว์พื้นฐาน · เมนูที่กำลังคิด</span></h3>
+   ${D.length?`<div class="tbl"><table><tr><th>ชื่อสูตร</th><th class="n">ต่อรอบ</th><th class="n">ต้นทุน/ชิ้น</th><th class="n">ราคาที่คิดไว้</th><th class="n">%</th><th class="n">ราคาแนะนำ</th><th></th></tr>
+   ${D.map(d=>{const g=draftG(d),c=costParts(g),m=d.price?(d.price-c.total)/d.price*100:0;return `<tr><td><b>${esc(d.name)}</b>${d.note?`<div style="font-size:12px;color:var(--muted)">${esc(d.note)}</div>`:''}</td><td class="n">${d.yield} ${esc(d.unit||'ชิ้น')}</td><td class="n"><b>฿${num(c.total,2)}</b></td><td class="n">${d.price?'฿'+money(d.price):'—'}</td><td class="n">${gmPill(m,!!d.price)}</td><td class="n">฿${money(sugPrice(c.total))}</td>
+    <td class="n" style="white-space:nowrap"><button class="btn sm" onclick="costEdit('d:${d.id}')">เปิด / แก้ไข</button></td></tr>`}).join('')}</table></div>`:'<div class="empty">ยังไม่มี — กด “+ คำนวณสูตรใหม่” เพื่อลองคิดต้นทุนเมนูใหม่ แล้วบันทึกเก็บไว้</div>'}</div>`};
+const draftG=d=>({id:d.id,name:d.name,unit:d.unit||'ชิ้น',price:+d.price||0,src:'make',recipe:d});
+/* ตัวคำนวณ: key = 'new' | 'g:<goodId>' | 'd:<draftId>' */
+function costEdit(key){const [k,id]=key.split(':');let g=k==='g'?GG(id):null,d=k==='d'?DRAFTS().find(x=>x.id===id):null;
+  const base=g?(g.recipe||{yield:g.par||12,lead:0,rows:[],steps:'',note:''}):d||{name:'',unit:'ชิ้น',yield:12,rows:[],price:''};
+  const r=window._cr=JSON.parse(JSON.stringify(base));r.rows=r.rows||[];window._ck=key;window._cp=g?g.price:+r.price||0;window._cs=r.yield;
+  modal(`<h2 style="margin-bottom:4px">${g?'ต้นทุน: '+esc(g.name):d?'สูตร: '+esc(d.name):'คำนวณสูตรใหม่'}</h2><div class="hint" style="margin-top:0">${g?'บันทึกแล้วจะเป็นสูตรของเมนูนี้ — ใช้ตัดสต็อกและแสดงในหน้าผลิตด้วย':'เก็บเป็นสูตรร่าง ยังไม่อยู่ในเมนูขาย'}</div>
+  <div class="grid" style="grid-template-columns:2.1fr 1fr;gap:16px;align-items:start">
+   <div>${g?'':`<div class="grid g2" style="gap:8px"><label class="f"><span>ชื่อสูตร</span><input id="cN" value="${esc(r.name||'')}" placeholder="เช่น Matcha Croissant"></label><label class="f"><span>ราคาที่คิดจะขาย (บาท)</span><input id="cP" type="number" min="0" step="any" value="${r.price||''}" oninput="_cp=+this.value||0;ccCalc()"></label></div>`}
+    <div class="grid g3" style="gap:8px"><label class="f"><span>ทำได้ต่อรอบ</span><input type="number" min="1" id="cY" value="${r.yield}" oninput="_cr.yield=+this.value;ccCalc()"></label>
+     <label class="f"><span>หน่วย</span>${g?`<input value="${esc(g.unit)}" disabled>`:`<input id="cU" value="${esc(r.unit||'ชิ้น')}">`}</label>
+     <label class="f"><span>เผื่อเสีย / หก (%)</span><input type="number" min="0" step="any" id="cW" value="${r.waste||''}" placeholder="0" oninput="_cr.waste=+this.value;ccCalc()"></label></div>
+    <label class="f" style="margin-bottom:4px"><span>วัตถุดิบต่อ 1 รอบ</span></label><div id="cRows"></div>
+    <div class="row" style="gap:6px;margin:2px 0 12px"><button class="btn sm" onclick="_cr.rows.push({itemId:'',name:'',qty:'',unit:'g'});ccRows()">+ วัตถุดิบ</button>${g?'':`<select style="width:auto;font-size:13px" onchange="if(this.value){const s=GG(this.value).recipe;_cr.rows=JSON.parse(JSON.stringify(s.rows));_cr.yield=s.yield;document.getElementById('cY').value=s.yield;ccRows()}this.value=''"><option value="">คัดลอกวัตถุดิบจากเมนู…</option>${GA().filter(x=>x.recipe).map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>`}</div>
+    <div class="grid g2" style="gap:8px"><label class="f"><span>บรรจุภัณฑ์ต่อชิ้น (บาท)</span><input type="number" min="0" step="any" id="cK" value="${r.pack||''}" placeholder="ถุง กล่อง สติกเกอร์" oninput="_cr.pack=+this.value;ccCalc()"></label>
+     <label class="f"><span>ค่าอื่นๆ ต่อชิ้น (บาท)</span><input type="number" min="0" step="any" id="cX" value="${r.extra||''}" placeholder="แก๊ส ไฟ ค่าแรง" oninput="_cr.extra=+this.value;ccCalc()"></label></div>
+    <label class="f"><span>ขั้นตอน (บรรทัดละขั้น)</span><textarea id="cS" rows="3">${esc(r.steps||'')}</textarea></label>
+    <label class="f"><span>หมายเหตุ</span><input id="cO" value="${esc(r.note||'')}"></label></div>
+   <div class="card" style="position:sticky;top:0;background:var(--cream,#f8f3ec)" id="cSum"></div></div>
+  <div class="row end" style="margin-top:6px">${(g&&g.recipe)||d?'<button class="btn g danger" id="cDel">ลบสูตร</button>':''}${d?'<button class="btn g" id="cTo">ใช้กับเมนู…</button>':''}<span class="sp"></span><button class="btn" onclick="closeModal()">ปิด</button><button class="btn p" id="cOk">บันทึกสูตร</button></div>`,1100);
+  ccRows();
+  document.getElementById('cOk').onclick=()=>{const R=ccCollect();if(!R)return;
+    if(g){g.recipe={...(g.recipe||{}),...R,lead:(g.recipe||{}).lead||0}}
+    else{R.name=val('cN').trim();R.unit=val('cU').trim()||'ชิ้น';R.price=+val('cP')||0;if(!R.name)return toast('ตั้งชื่อสูตร');if(d)Object.assign(d,R);else DRAFTS().push({id:uid(),...R,at:new Date().toISOString()})}
+    save();closeModal();toast('บันทึกสูตรแล้ว');rerender()};
+  const del=document.getElementById('cDel');if(del)del.onclick=()=>confirmBox(`ลบสูตร ${esc(g?g.name:d.name)}?`,()=>{if(g)delete g.recipe;else S.settings.costDrafts=DRAFTS().filter(x=>x.id!==d.id);save();rerender()});
+  const to=document.getElementById('cTo');if(to)to.onclick=()=>{const R=ccCollect();if(!R)return;const opts=GA().filter(x=>!isBuy(x));
+    modal(`<h2>ใช้สูตรนี้กับเมนู</h2><p class="hint">วัตถุดิบ บรรจุภัณฑ์ และค่าอื่นๆ จะไปแทนสูตรเดิมของเมนูที่เลือก</p><label class="f"><span>เมนู</span><select id="ctG">${opts.map(x=>`<option value="${x.id}">${esc(x.name)}${x.recipe?' (มีสูตรอยู่แล้ว)':''}</option>`).join('')}</select></label>
+     <label style="display:flex;gap:8px;align-items:center;font-size:14px;margin:8px 0"><input type="checkbox" id="ctK" style="width:auto" checked> ลบสูตรร่างนี้หลังย้าย</label><div class="row end"><button class="btn" onclick="closeModal()">ยกเลิก</button><button class="btn p" id="ctOk">ย้ายไปเมนู</button></div>`,440);
+    document.getElementById('ctOk').onclick=()=>{const t=GG(val('ctG'));t.recipe={...(t.recipe||{}),...R,lead:(t.recipe||{}).lead||0};if(document.getElementById('ctK').checked)S.settings.costDrafts=DRAFTS().filter(x=>x.id!==d.id);save();closeModal();toast('ใส่สูตรให้ '+t.name+' แล้ว');rerender()}}}
+function ccCollect(){const R=JSON.parse(JSON.stringify(_cr));R.yield=+val('cY');R.waste=+val('cW')||0;R.pack=+val('cK')||0;R.extra=+val('cX')||0;R.steps=val('cS');R.note=val('cO').trim();
+  R.rows=R.rows.filter(x=>(x.itemId||x.name)&&+x.qty>0).map(x=>({itemId:x.itemId||'',name:x.itemId?'':x.name,qty:+x.qty,unit:x.unit,...(!x.itemId&&+x.buyP>0?{buyP:+x.buyP,buyQ:+x.buyQ||1,buyU:x.buyU||x.unit}:{})}));
+  if(!(R.yield>0)){toast('ระบุจำนวนที่ทำได้ต่อรอบ');return null}if(!R.rows.length){toast('ใส่วัตถุดิบอย่างน้อย 1 รายการ');return null}
+  const bad=R.rows.find(x=>x.itemId&&ufac(x.unit,RIT(x.itemId).unit)==null);if(bad){toast(`หน่วย ${bad.unit} แปลงเป็นหน่วยสต็อก ${RIT(bad.itemId).unit} ไม่ได้`);return null}
+  const bad2=R.rows.find(x=>!x.itemId&&x.buyP&&ufac(x.unit,x.buyU)==null);if(bad2){toast(`หน่วย ${bad2.unit} กับหน่วยที่ซื้อ ${bad2.buyU} แปลงกันไม่ได้`);return null}return R}
+function ccRows(){const el=document.getElementById('cRows');if(!el)return;
+  el.innerHTML=`<div class="tbl"><table style="font-size:13px"><tr><th>วัตถุดิบ</th><th class="n" style="width:80px">ปริมาณ</th><th style="width:74px">หน่วย</th><th>ราคาที่ซื้อ</th><th class="n" style="width:70px">บาท</th><th style="width:28px"></th></tr>${_cr.rows.map((x,i)=>{const it=x.itemId?RIT(x.itemId):null;
+   return `<tr><td style="min-width:170px"><select onchange="_cr.rows[${i}].itemId=this.value;ccRows()" style="font-size:13px;width:100%"><option value="">— ไม่อยู่ในสต็อก —</option>${S.items.map(o=>`<option value="${o.id}" ${o.id===x.itemId?'selected':''}>${esc(o.name)}</option>`).join('')}</select>${it?'':`<input placeholder="ชื่อ เช่น น้ำ, มัทฉะ" value="${esc(x.name||'')}" oninput="_cr.rows[${i}].name=this.value" style="margin-top:4px;font-size:13px">`}</td>
+   <td style="min-width:76px"><input type="number" min="0" step="any" value="${x.qty}" oninput="_cr.rows[${i}].qty=+this.value;ccCalc()" style="text-align:right;font-size:13px"></td>
+   <td style="min-width:78px"><select onchange="_cr.rows[${i}].unit=this.value;ccCalc()" style="font-size:13px">${RUNITS.map(u=>`<option ${u===x.unit?'selected':''}>${u}</option>`).join('')}</select></td>
+   <td>${it?`<span style="color:var(--muted)">฿${num(+it.cost||0,2)}/${esc(it.unit)} (สต็อก)</span>${+it.cost>0?'':' <span class="pill bad">ไม่มีราคา</span>'}`:`<div class="row" style="gap:3px;flex-wrap:nowrap">฿<input type="number" min="0" step="any" value="${x.buyP||''}" placeholder="ราคา" oninput="_cr.rows[${i}].buyP=+this.value;ccCalc()" style="width:62px;font-size:13px;text-align:right">/<input type="number" min="0" step="any" value="${x.buyQ||''}" placeholder="1" oninput="_cr.rows[${i}].buyQ=+this.value;ccCalc()" style="width:64px;font-size:13px;text-align:right"><select onchange="_cr.rows[${i}].buyU=this.value;ccCalc()" style="width:66px;font-size:13px">${RUNITS.map(u=>`<option ${u===(x.buyU||(x.unit==='g'?'kg':x.unit==='ml'?'ลิตร':x.unit))?'selected':''}>${u}</option>`).join('')}</select></div>`}</td>
+   <td class="n" id="cc_${i}"></td><td><button class="btn sm g" onclick="_cr.rows.splice(${i},1);ccRows()">✕</button></td></tr>`}).join('')}</table></div>${_cr.rows.length?'':'<div class="empty" style="padding:10px">ยังไม่มีวัตถุดิบ</div>'}`;
+  _cr.rows.forEach(x=>{if(!x.itemId&&!x.buyU)x.buyU=x.unit==='g'?'kg':x.unit==='ml'?'ลิตร':x.unit});ccCalc()}
+function ccCalc(){const box=document.getElementById('cSum');if(!box)return;const r=_cr,y=+r.yield||0,g={src:'make',recipe:{...r,yield:y||1}},U=recipeUse(g,y||1),c=costParts(g),p=_cp||0;
+  U.forEach((x,i)=>{const e=document.getElementById('cc_'+i);if(e)e.textContent=x.cost?num(x.cost,2):'—'});
+  const batch=U.reduce((a,x)=>a+x.cost,0),m=p?(p-c.total)/p*100:0,sp=sugPrice(c.total);
+  box.innerHTML=`<h3 style="margin-bottom:10px">สรุปต้นทุน</h3>
+   <div class="list-item" style="padding:5px 0"><div class="sp">วัตถุดิบทั้งรอบ (${y||0} ชิ้น)</div><b class="en">฿${num(batch,2)}</b></div>
+   <div class="list-item" style="padding:5px 0"><div class="sp">วัตถุดิบต่อชิ้น</div><span class="en">฿${num(c.ing,2)}</span></div>
+   ${c.waste?`<div class="list-item" style="padding:5px 0"><div class="sp">เผื่อเสีย ${+r.waste}%</div><span class="en">฿${num(c.waste,2)}</span></div>`:''}
+   ${c.pack?`<div class="list-item" style="padding:5px 0"><div class="sp">บรรจุภัณฑ์</div><span class="en">฿${num(c.pack,2)}</span></div>`:''}
+   ${c.extra?`<div class="list-item" style="padding:5px 0"><div class="sp">ค่าอื่นๆ</div><span class="en">฿${num(c.extra,2)}</span></div>`:''}
+   <div class="list-item" style="padding:8px 0;border-top:1.5px solid var(--line)"><div class="sp"><b>ต้นทุนต่อชิ้น</b></div><b class="en" style="font-size:22px">฿${num(c.total,2)}</b></div>
+   ${p?`<div class="list-item" style="padding:5px 0"><div class="sp">ราคาขาย</div><span class="en">฿${money(p)}</span></div><div class="list-item" style="padding:5px 0"><div class="sp">กำไรต่อชิ้น</div><span class="en">฿${num(p-c.total,2)} ${gmPill(m)}</span></div>`:''}
+   <div class="note" style="margin-top:10px">ราคาแนะนำ (กำไร ${tgtGM()}%): <b class="en" style="font-size:18px">฿${money(sp)}</b>${[40,50,70].filter(t=>t!==tgtGM()).map(t=>`<div style="font-size:12px;color:var(--muted)">กำไร ${t}% → ฿${money(c.total>0?Math.ceil(c.total/(1-t/100)/5)*5:0)}</div>`).join('')}</div>
+   ${U.some(x=>!x.cost)?`<div class="hint" style="margin-top:8px">⚠ บางรายการยังไม่มีราคา (เช่น น้ำ) — ถ้าไม่มีค่าใช้จ่ายก็ปล่อยว่างได้</div>`:''}`}
 /* ใส่สูตรซาวโดว์ที่ได้รับมา (ครั้งเดียว) */
 function seedSourdoughRecipe(d){const g=(d.goods||[]).find(x=>x.name==='Country Sourdough');if(!g||g.recipe||(d.settings||{}).sdSeeded)return false;
   const need=[['แป้ง T55','แป้ง/ธัญพืช','kg',10],['แป้ง T150','แป้ง/ธัญพืช','kg',5],['หัวเชื้อซาวโดว์ (ลูกยีสต์)','หัวเชื้อ','g',300]];
