@@ -15,12 +15,12 @@
  */
 
 const TZ = 'Asia/Bangkok';
-const COLLS = ['users','items','moves','sales','attendance','ot','leaves','reports','goods','pmoves','wcust','worders','members','memberTx','expenses','bills','shifts'];
-const API_VERSION = 9;
+const COLLS = ['users','items','moves','sales','attendance','ot','leaves','reports','goods','pmoves','wcust','worders','members','memberTx','expenses','bills','shifts','tfix'];
+const API_VERSION = 10;
 const GEMINI_MODELS = ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite'];  // ลองตามลำดับ
 const OWNER_WRITE = ['users','shifts'];                    // พนักงานแก้ไม่ได้
 const STAFF_HIDDEN = [];                          // (ยอดขาย: พนักงานเห็นเฉพาะของวันนี้ — ดู canSee_)
-const STAFF_DELETE = ['leaves','ot','pmoves','expenses'];    // พนักงานลบได้ (ยกเลิกคำขอ / ลบบันทึกของตัวเอง)
+const STAFF_DELETE = ['leaves','ot','pmoves','expenses','tfix'];    // พนักงานลบได้ (ยกเลิกคำขอ / ลบบันทึกของตัวเอง)
 const OWNER_KV = ['settings','payroll'];
 const OWNER_KV_READ = ['payroll'];               // ค่าจ้าง: เฉพาะผู้จัดการเห็น
 const SESSION_DAYS = 60;
@@ -166,7 +166,8 @@ const ACTIONS = {
           }
           if (c === 'expenses') { const r = fixExpense_(rec, old, user); if (!r) { skipped++; return; } (fixed[c] = fixed[c] || []).push(r); list.push(r); return; }
           if (c === 'attendance') { const r = fixAttendance_(rec, old, user, existing); if (!r) { skipped++; return; } (fixed[c] = fixed[c] || []).push(r); list.push(r); return; }
-          if (!owner && (c === 'leaves' || c === 'ot') && rec.status !== 'pending' && (!old || old.status !== rec.status)) { skipped++; return; }
+          if (!owner && (c === 'leaves' || c === 'ot' || c === 'tfix') && rec.status !== 'pending' && (!old || old.status !== rec.status)) { skipped++; return; }
+          if (!owner && c === 'tfix' && (rec.uid !== user.id || (old && old.status !== 'pending'))) { skipped++; return; }   // ขอแก้เวลาได้เฉพาะของตัวเอง และแก้ได้เฉพาะตอนยังรออนุมัติ
           list.push(rec);
         });
         writeRecords_(c, list, [], existing);

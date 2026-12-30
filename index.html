@@ -411,7 +411,8 @@ function isLate(a){if(!useShifts())return false;const s=shiftOf(a.uid,a.date),st
 const otFloor=h=>Math.floor((+h||0)*2+1e-9)/2;
 function otSuggest(a){const s=shiftOf(a.uid,a.date);return otFloor(Math.max(0,netHours(a)-(s?shiftHrs(s):S.settings.stdHours)))}
 function pct(a,b){if(!b)return '';const p=(a-b)/b*100;return `<span class="${p>=0?'up':'down'}">${p>=0?'▲':'▼'} ${Math.abs(p).toFixed(1)}%</span>`}
-function pendingCount(){return S.leaves.filter(l=>l.status==='pending').length+S.ot.filter(o=>o.status==='pending').length}
+function pendingCount(){return S.leaves.filter(l=>l.status==='pending').length+S.ot.filter(o=>o.status==='pending').length+TF().filter(f=>f.status==='pending').length}
+const TF=()=>S.tfix||(S.tfix=[]);
 function stockLevel(it){return it.qty<=it.min?'low':it.qty<=it.min*1.5?'mid':'ok'}
 
 /* ---------- bar chart (single series, hover tooltip) ---------- */
@@ -497,7 +498,7 @@ VIEWS.dashboard=()=>{
   const att=staff.map(u=>{const a=S.attendance.find(x=>x.uid===u.id&&x.date===t);const lv=S.leaves.find(l=>l.uid===u.id&&l.status==='approved'&&l.from<=t&&l.to>=t);return {u,a,lv}});
   const inNow=att.filter(x=>x.a&&!x.a.out).length;
   const low=S.items.filter(i=>stockLevel(i)==='low');
-  const pend=[...S.leaves.filter(l=>l.status==='pending').map(l=>({k:'leave',x:l})),...S.ot.filter(o=>o.status==='pending').map(o=>({k:'ot',x:o}))];
+  const pend=[...S.leaves.filter(l=>l.status==='pending').map(l=>({k:'leave',x:l})),...S.ot.filter(o=>o.status==='pending').map(o=>({k:'ot',x:o})),...TF().filter(f=>f.status==='pending').map(f=>({k:'fix',x:f}))];
   const otM=S.ot.filter(o=>o.status==='approved'&&o.date>=ms).reduce((a,o)=>a+ +o.hours,0);
   const stockVal=S.items.reduce((a,i)=>a+i.qty*i.cost,0);
   const hasToday=SL().some(s=>s.date===t);
@@ -522,8 +523,8 @@ VIEWS.dashboard=()=>{
   </div>
   <div class="grid g3">
     <div class="card"><h3>รออนุมัติ<span class="r">${pend.length} รายการ</span></h3>
-      ${pend.length?pend.map(({k,x})=>`<div class="list-item"><div class="sp"><div class="t">${esc(U(x.uid).name)} · ${k==='ot'?'OT '+num(x.hours)+' ชม.':x.type+' '+x.days+' วัน'}</div><div class="s">${k==='ot'?thDate(x.date):thDate(x.from)+(x.to!==x.from?' – '+thDate(x.to):'')} · ${esc(x.reason)}</div></div>
-      <button class="btn sm o" onclick="decide('${k}','${x.id}','approved')">อนุมัติ</button><button class="btn sm g danger" onclick="decide('${k}','${x.id}','rejected')">✕</button></div>`).join(''):'<div class="empty">ไม่มีรายการค้าง</div>'}
+      ${pend.length?pend.map(({k,x})=>`<div class="list-item"><div class="sp"><div class="t">${esc(U(x.uid).name)} · ${k==='fix'?'ขอแก้เวลา '+(x.in||'—')+' – '+(x.out||'—'):k==='ot'?'OT '+num(x.hours)+' ชม.':x.type+' '+x.days+' วัน'}</div><div class="s">${k==='ot'||k==='fix'?thDate(x.date):thDate(x.from)+(x.to!==x.from?' – '+thDate(x.to):'')} · ${esc(x.reason)}</div></div>
+      <button class="btn sm o" onclick="${k==='fix'?`fixDecide('${x.id}',true)`:`decide('${k}','${x.id}','approved')`}">อนุมัติ</button><button class="btn sm g danger" onclick="${k==='fix'?`fixDecide('${x.id}',false)`:`decide('${k}','${x.id}','rejected')`}">✕</button></div>`).join(''):'<div class="empty">ไม่มีรายการค้าง</div>'}
     </div>
     <div class="card"><h3>วัตถุดิบต่ำกว่าขั้นต่ำ<span class="r"><a href="#stock" style="color:var(--terra)">สต็อก →</a></span></h3>
       ${low.length?low.map(i=>`<div class="list-item"><div class="sp"><div class="t">${esc(i.name)}</div><div class="s">ขั้นต่ำ ${num(i.min)} ${i.unit}</div></div><span class="pill bad">เหลือ ${num(i.qty)} ${i.unit}</span></div>`).join(''):'<div class="empty">สต็อกเพียงพอทุกรายการ</div>'}
@@ -541,6 +542,31 @@ VIEWS.dashboard=()=>{
   </div>`;
 };
 AFTER.dashboard=()=>{const t=today();const d=[];for(let i=29;i>=0;i--){const x=addDays(t,-i);d.push({l:+x.slice(8)+'',full:thDay(x),v:sumSales(x,x),hl:i===0})}barChart('dChart',d,{h:220})};
+/* ---------- คำขอลงเวลา / แก้ไขเวลา (พนักงานยื่น → เจ้าของ/แอดมินอนุมัติ) ---------- */
+const FX_ST={pending:['warn','รออนุมัติ'],approved:['good','อนุมัติแล้ว'],rejected:['bad','ไม่อนุมัติ']};
+function fixForm(d){d=d||today();const a=S.attendance.find(x=>x.uid===ME.id&&x.date===d),p=TF().find(f=>f.uid===ME.id&&f.date===d&&f.status==='pending');
+  modal(`<h2>ขอลงเวลา / แก้ไขเวลา</h2><div class="hint" style="margin-top:0">ส่งให้เจ้าของร้านอนุมัติ — อนุมัติแล้วเวลาจะถูกแก้ในระบบให้เอง</div>
+  <label class="f"><span>วันที่</span><input type="date" id="fxD" value="${d}" max="${today()}" onchange="closeModal();fixForm(this.value)"></label>
+  <div class="note" style="margin-bottom:10px">${a?`ตอนนี้ในระบบ: เข้า <b>${hm(a.in)}</b> · ออก <b>${a.out?hm(a.out):'ไม่ได้กดออก'}</b>`:'วันนี้ยังไม่มีการลงเวลาในระบบ'}${p?'<br>มีคำขอที่รออนุมัติอยู่แล้ว — ส่งใหม่จะแทนคำขอเดิม':''}</div>
+  <div class="grid g2"><label class="f"><span>เวลาเข้างาน</span><input type="time" id="fxI" value="${p?p.in:a?hm(a.in):''}"></label><label class="f"><span>เวลาออกงาน</span><input type="time" id="fxO" value="${p&&p.out?p.out:a&&a.out?hm(a.out):''}"></label></div>
+  <label class="f"><span>เหตุผล</span><input id="fxR" value="${esc(p?p.reason:'')}" placeholder="เช่น ลืมกดออก, มือถือแบตหมด, GPS ไม่ขึ้น"></label>
+  <div class="row end"><button class="btn" onclick="closeModal()">ยกเลิก</button><button class="btn p" id="fxOk">ส่งคำขอ</button></div>`,460);
+  document.getElementById('fxOk').onclick=()=>{const dd=val('fxD'),i=val('fxI'),o=val('fxO'),r=val('fxR').trim();
+    if(!dd||dd>today())return toast('เลือกวันที่ไม่เกินวันนี้');if(!i)return toast('ใส่เวลาเข้างาน');if(!o&&dd<today())return toast('ใส่เวลาออกงาน');if(!r)return toast('ใส่เหตุผล');
+    const old=TF().find(f=>f.uid===ME.id&&f.date===dd&&f.status==='pending'),rec={uid:ME.id,date:dd,in:i,out:o||'',reason:r,status:'pending',was:a&&a.date===dd?{in:hm(a.in),out:a.out?hm(a.out):''}:null,at:new Date().toISOString()};
+    if(old)Object.assign(old,rec);else TF().push({id:uid(),...rec});save();closeModal();toast('ส่งคำขอแล้ว — รอเจ้าของอนุมัติ');rerender()}}
+function fixMineCard(){const L=TF().filter(f=>f.uid===ME.id).sort((a,b)=>(b.at||'').localeCompare(a.at||'')).slice(0,6);
+  return `<div class="card"><h3>ขอแก้ไขเวลา<span class="r"><button class="btn sm p" onclick="fixForm()">+ ยื่นคำขอ</button></span></h3>
+  ${L.length?L.map(f=>`<div class="list-item" style="padding:7px 0"><div class="sp"><div class="t">${thDate(f.date)} · ${f.in} – ${f.out||'—'}</div><div class="s">${esc(f.reason)}</div></div><span class="pill ${FX_ST[f.status][0]}">${FX_ST[f.status][1]}</span>${f.status==='pending'?`<button class="btn sm g" onclick="S.tfix=TF().filter(x=>x.id!=='${f.id}');save();toast('ยกเลิกคำขอแล้ว');rerender()" title="ยกเลิกคำขอ">✕</button>`:''}</div>`).join(''):'<div class="hint" style="margin:0">ลืมกดเข้า/ออก หรือเวลาผิด กด “ยื่นคำขอ” ให้เจ้าของอนุมัติ</div>'}</div>`}
+function fixOwnerCard(){const P=TF().filter(f=>f.status==='pending').sort((a,b)=>a.date.localeCompare(b.date));if(!P.length)return '';
+  return `<div class="card mb" style="border:1.5px solid var(--terra)"><h3>📝 คำขอลงเวลา / แก้ไขเวลา<span class="r">${P.length} รายการ</span></h3>
+  ${P.map(f=>`<div class="list-item"><div class="sp"><div class="t">${esc(U(f.uid).name)} · ${thDay(f.date)}</div><div class="s">ขอเป็น <b>${f.in} – ${f.out||'—'}</b>${f.was?` · เดิม ${f.was.in} – ${f.was.out||'ไม่ได้กดออก'}`:' · เดิมไม่มีการลงเวลา'} · ${esc(f.reason)}</div></div>
+   <button class="btn sm o" onclick="fixDecide('${f.id}',true)">อนุมัติ</button><button class="btn sm g danger" onclick="fixDecide('${f.id}',false)">✕</button></div>`).join('')}</div>`}
+function fixDecide(id,ok){const f=TF().find(x=>x.id===id);if(!f)return;f.status=ok?'approved':'rejected';f.by=ME.id;f.decidedAt=new Date().toISOString();
+  if(ok){const iso=t=>new Date(f.date+'T'+t+':00').toISOString(),a=S.attendance.find(x=>x.uid===f.uid&&x.date===f.date);let o=f.out?new Date(f.date+'T'+f.out+':00'):null;
+    if(o&&o<=new Date(iso(f.in)))o=new Date(o.getTime()+864e5);
+    if(a){a.in=iso(f.in);a.out=o?o.toISOString():null;a.editedBy=ME.id;a.fixReq=f.id}else S.attendance.push({id:uid(),uid:f.uid,date:f.date,in:iso(f.in),out:o?o.toISOString():null,editedBy:ME.id,fixReq:f.id})}
+  save();toast(ok?'อนุมัติแล้ว — แก้เวลาในระบบให้แล้ว':'ไม่อนุมัติ');rerender()}
 function decide(k,id,st){const arr=k==='ot'?S.ot:S.leaves;const x=arr.find(a=>a.id===id);x.status=st;x.by=ME.id;save();toast(st==='approved'?'อนุมัติแล้ว':'ไม่อนุมัติ');rerender()}
 
 /* ================= TIME ================= */
@@ -555,16 +581,17 @@ function timeStaff(){
   if(!a){btn=`<button class="big-btn in" onclick="clockIn()">เข้างาน<small>📍 เช็คอินที่ร้าน</small></button>`;const sf=shiftOf(ME.id,today());line='ยังไม่ได้ลงเวลาวันนี้ · '+(sf?'วันนี้ '+shiftPill(sf):useShifts()?'วันนี้เป็น<b>วันหยุด</b>ตามตารางกะ':'กดเข้างานเมื่อมาถึงร้าน')}
   else if(!a.out){btn=`<button class="big-btn out" onclick="clockOut()">ออกงาน<small>📍 เช็คอินออก</small></button>`;line=`เข้างานเมื่อ <b>${hm(a.in)}</b> ${isLate(a)?'<span class="pill warn">สาย</span>':(useShifts()?'<span class="pill good">ตรงเวลา</span>':'')} ${locPill(a.inLoc)}`}
   else {btn=`<button class="big-btn in" disabled style="opacity:.5">ลงเวลาครบแล้ว</button>`;line=`วันนี้ ${hm(a.in)} – ${hm(a.out)} · ${num(netHours(a))} ชม.${otSuggest(a)>0?(S.ot.some(o=>o.uid===ME.id&&o.date===a.date)?' · ส่งคำขอ OT แล้ว':`<div class="note" style="margin-top:8px;background:var(--warn-l)">วันนี้ทำเกินเวลา ${num(otSuggest(a))} ชม. — ต้อง<a href="#" onclick="openOT('${a.date}',${otSuggest(a).toFixed(1)});return false" style="color:var(--terra)"><b>ส่งคำขอ OT</b></a>ให้เจ้าของอนุมัติก่อน จึงจะได้ค่า OT</div>`):''}`}
-  return head('ลงเวลาทำงาน','สวัสดีค่ะ '+esc(ME.name)+' · '+esc(ME.pos))+(myFo.length?`<div class="note mb" style="background:var(--warn-l)">⚠ คุณลืมกดออกงานวันที่ ${myFo.map(x=>thDate(x.date)).join(', ')} — แจ้งเจ้าของร้านให้ใส่เวลาออกให้ ไม่อย่างนั้นชั่วโมงวันนั้นจะไม่ถูกนับ</div>`:'')+`
+  return head('ลงเวลาทำงาน','สวัสดีค่ะ '+esc(ME.name)+' · '+esc(ME.pos))+(myFo.length?`<div class="note mb" style="background:var(--warn-l)">⚠ คุณลืมกดออกงานวันที่ ${myFo.map(x=>TF().some(f=>f.uid===ME.id&&f.date===x.date&&f.status==='pending')?thDate(x.date)+' (ส่งคำขอแล้ว)':`<a href="#" onclick="fixForm('${x.date}');return false" style="color:var(--terra)"><b>${thDate(x.date)}</b></a>`).join(', ')} — กดที่วันที่เพื่อ<b>ขอแก้เวลาออก</b> ให้เจ้าของอนุมัติ ไม่อย่างนั้นชั่วโมงวันนั้นจะไม่ถูกนับ</div>`:'')+`
   <div class="grid g21">
     <div class="card clock-card"><div class="clock" id="clk">--:--</div><div class="clock-date">${new Date().toLocaleDateString('th-TH',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div>${btn}<div class="status-line">${line}</div><div class="geo-line">${G().lat==null?'⚠ ยังไม่ได้ตั้งตำแหน่งร้าน — แจ้งเจ้าของร้าน':'📍 เช็คอินที่ <b>'+esc(G().place||'ร้าน')+'</b> · ต้องอยู่ในรัศมี '+G().radius+' ม.'+(G().selfie==='on'?' · ถ่ายรูปยืนยันตอนเข้างาน':'')+(G().sim!=='off'?' · <b>โหมดจำลอง</b>':'')}</div>${G().lat!=null?'<button class="btn sm g" style="margin-top:8px;color:var(--terra)" onclick="testLoc()">🧭 ทดสอบตำแหน่ง (ไม่บันทึกเวลา)</button>':''}</div>
     <div class="grid" style="align-content:start">
       <div class="card kpi"><div class="lb">ชั่วโมงทำงานเดือนนี้</div><div class="v">${num(tot)} <small>ชม.</small></div><div class="d">${mine.length} วัน · หักเวลาพักตามกะแล้ว</div></div>
       <div class="card kpi"><div class="lb">มาสาย / OT อนุมัติ</div><div class="v">${late} <small>ครั้ง</small> · ${num(otA)} <small>ชม.</small></div><div class="d"><a href="#leave" style="color:var(--terra)">ขอลา / ขอ OT →</a></div></div>
+      ${fixMineCard()}
     </div>
   </div>
-  <div class="card" style="margin-top:16px"><h3>ประวัติลงเวลา — ${thMonth(mo)}</h3><div class="tbl"><table><tr><th>วันที่</th><th>เข้า</th><th>ออก</th><th class="n">ชม.สุทธิ</th><th>สถานะ</th><th>ตำแหน่ง เข้า / ออก</th></tr>
-  ${mine.map(x=>`<tr><td>${thDay(x.date)}</td><td>${hm(x.in)}</td><td>${x.out?hm(x.out):'—'}</td><td class="n">${x.out?num(netHours(x)):'—'}</td><td>${isLate(x)?'<span class="pill warn">สาย</span>':(useShifts()?'<span class="pill good">ตรงเวลา</span>':'')} ${otSuggest(x)>0?`<span class="pill terra">เกิน ${num(otSuggest(x))} ชม.</span>`:''}</td><td>${locPill(x.inLoc,x.editedBy)} ${x.outLoc?locPill(x.outLoc):''}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">ยังไม่มีข้อมูล</td></tr>'}
+  <div class="card" style="margin-top:16px"><h3>ประวัติลงเวลา — ${thMonth(mo)}</h3><div class="tbl"><table><tr><th>วันที่</th><th>เข้า</th><th>ออก</th><th class="n">ชม.สุทธิ</th><th>สถานะ</th><th>ตำแหน่ง เข้า / ออก</th><th></th></tr>
+  ${mine.map(x=>`<tr><td>${thDay(x.date)}</td><td>${hm(x.in)}</td><td>${x.out?hm(x.out):'—'}</td><td class="n">${x.out?num(netHours(x)):'—'}</td><td>${isLate(x)?'<span class="pill warn">สาย</span>':(useShifts()?'<span class="pill good">ตรงเวลา</span>':'')} ${otSuggest(x)>0?`<span class="pill terra">เกิน ${num(otSuggest(x))} ชม.</span>`:''}</td><td>${locPill(x.inLoc,x.editedBy)} ${x.outLoc?locPill(x.outLoc):''}</td><td class="n"><button class="btn sm g" onclick="fixForm('${x.date}')">ขอแก้</button></td></tr>`).join('')||'<tr><td colspan="7" class="empty">ยังไม่มีข้อมูล</td></tr>'}
   </table></div></div>`;
 }
 AFTER.time=()=>{clearInterval(clockTimer);const c=()=>{const e=document.getElementById('clk');if(!e)return clearInterval(clockTimer);const d=new Date();e.textContent=pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds())};c();clockTimer=setInterval(c,1000)};
@@ -644,7 +671,7 @@ function timeOwner(){
     return {u,sched,abs,days:m.length,hrs:m.reduce((s,x)=>s+netHours(x),0),late:m.filter(isLate).length,
       ot:S.ot.filter(o=>o.uid===u.id&&o.status==='approved'&&o.date.startsWith(mo)).reduce((s,o)=>s+ +o.hours,0),
       lv:S.leaves.filter(l=>l.uid===u.id&&l.status==='approved'&&l.from.startsWith(mo)).reduce((s,l)=>s+l.days,0),off:m.filter(offsite).length,man:m.filter(x=>x.editedBy).length}});
-  const fo=forgotOut();return head('ลงเวลาพนักงาน','ตรวจเวลาเข้า–ออก มาสาย และชั่วโมงทำงาน')+(fo.length?`<div class="card mb" style="border:1.5px solid var(--terra)"><h3>⚠ ลืมกดออกงาน ${fo.length} รายการ<span class="r muted" style="font-size:13px;font-weight:400">ชั่วโมงของวันนั้นยังเป็น 0 จนกว่าจะใส่เวลาออก</span></h3>
+  const fo=forgotOut();return head('ลงเวลาพนักงาน','ตรวจเวลาเข้า–ออก มาสาย และชั่วโมงทำงาน')+fixOwnerCard()+(fo.length?`<div class="card mb" style="border:1.5px solid var(--terra)"><h3>⚠ ลืมกดออกงาน ${fo.length} รายการ<span class="r muted" style="font-size:13px;font-weight:400">ชั่วโมงของวันนั้นยังเป็น 0 จนกว่าจะใส่เวลาออก</span></h3>
   ${fo.map(a=>{const sh=shiftOf(a.uid,a.date);return `<div class="list-item"><div class="sp"><div class="t">${esc(U(a.uid).name)} · ${thDate(a.date)}</div><div class="s">เข้า ${hm(a.in)} · ไม่มีเวลาออก${sh?' · กะเลิก '+sh.end:''}</div></div>${sh?`<button class="btn sm" onclick="quickOut('${a.id}','${sh.end}')">ใส่ออก ${sh.end} (ตามกะ)</button>`:''}<button class="btn sm g" onclick="editAtt('${a.uid}','${a.date}')">ระบุเวลาเอง</button></div>`}).join('')}</div>`:'')+`
   <div class="card mb"><h3>รายวัน<span class="r row"><button class="btn sm" onclick="dayMap('${d}')">🗺 แผนที่เช็คอิน</button><input type="date" value="${d}" style="width:auto" onchange="ui.timeDate=this.value;rerender()"></span></h3>
   <div class="tbl"><table><tr><th>พนักงาน</th><th>กะ</th><th>เข้า</th><th>ออก</th><th class="n">ชม.สุทธิ</th><th>สถานะ</th><th>ตำแหน่ง เข้า / ออก</th><th></th></tr>
@@ -2328,14 +2355,14 @@ function memberSettings(){const s=MS();
 }
 
 /* ================= LIVE MODE (Google Sheets ผ่าน Apps Script) ================= */
-const COLLS=['users','items','moves','sales','attendance','ot','leaves','reports','goods','pmoves','wcust','worders','members','memberTx','expenses','bills','shifts'];
+const COLLS=['users','items','moves','sales','attendance','ot','leaves','reports','goods','pmoves','wcust','worders','members','memberTx','expenses','bills','shifts','tfix'];
 let TOKEN=null,SNAP=null,LAST_TS=0,syncing=false,syncFail=0,pollT=null,syncState='ok';
 function lsGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
 function lsSet(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}}
 async function api(action,body){const r=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action,token:TOKEN},body||{}))});
   let j;try{j=await r.json()}catch(e){throw new Error('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้')}
   if(!j.ok){if(j.auth&&TOKEN&&action!=='login'){forceRelogin(j.error)}const e=new Error(j.error||'เกิดข้อผิดพลาด');e.auth=j.auth;throw e}return j}
-function emptyState(){return applyDefaults({users:[],items:[],moves:[],sales:[],attendance:[],ot:[],leaves:[],reports:[],goods:[],pmoves:[],wcust:[],worders:[],members:[],memberTx:[],expenses:[],bills:[],shifts:[],posAlias:{},payroll:{},dayClosed:{},products:[],
+function emptyState(){return applyDefaults({users:[],items:[],moves:[],sales:[],attendance:[],ot:[],leaves:[],reports:[],goods:[],pmoves:[],wcust:[],worders:[],members:[],memberTx:[],expenses:[],bills:[],shifts:[],tfix:[],posAlias:{},payroll:{},dayClosed:{},products:[],
   settings:{shiftStart:'06:00',stdHours:8,breakHours:1,quota:{'ลาป่วย':30,'ลากิจ':6,'ลาพักร้อน':6}},menuV:2,namesV:1,ownersV:1})}
 function kvOf(s){const o={settings:JSON.stringify(s.settings)};['posAlias','payroll'].forEach(k=>{if(s[k]&&Object.keys(s[k]).length)o[k]=JSON.stringify(s[k])});Object.keys(s.dayClosed||{}).forEach(d=>o['dayClosed:'+d]=JSON.stringify(s.dayClosed[d]));return o}
 function snapOf(s){const m={};COLLS.forEach(c=>{m[c]={};(s[c]||[]).forEach(r=>m[c][r.id]=JSON.stringify(r))});m.kv=kvOf(s);return m}
