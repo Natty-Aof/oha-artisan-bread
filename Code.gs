@@ -16,7 +16,7 @@
 
 const TZ = 'Asia/Bangkok';
 const COLLS = ['users','items','moves','sales','attendance','ot','leaves','reports','goods','pmoves','wcust','worders','members','memberTx','expenses','bills','shifts','tfix'];
-const API_VERSION = 10;
+const API_VERSION = 11;
 const GEMINI_MODELS = ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite'];  // ลองตามลำดับ
 const OWNER_WRITE = ['users','shifts'];                    // พนักงานแก้ไม่ได้
 const STAFF_HIDDEN = [];                          // (ยอดขาย: พนักงานเห็นเฉพาะของวันนี้ — ดู canSee_)
@@ -136,6 +136,20 @@ const ACTIONS = {
     const kv = {};
     readRows_('kv').filter(r => r.ts > since && (user.role === 'owner' || OWNER_KV_READ.indexOf(r.id) < 0)).forEach(r => { kv[r.id] = r.del ? null : JSON.parse(r.json); });
     return { data, kv, ts };
+  },
+
+  /* พนักงานดูสลิป/ค่าจ้างของตัวเอง (อ่านอย่างเดียว · เห็นเฉพาะของตัวเอง) */
+  myPay(b) {
+    const user = auth_(b.token);
+    const row = readRows_('kv').find(r => r.id === 'payroll' && !r.del);
+    const p = row ? JSON.parse(row.json) : {};
+    const slips = {}, today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+    const lastDay = mo => { const [y, m] = mo.split('-').map(Number); return mo + '-' + ('0' + new Date(y, m, 0).getDate()).slice(-2); };
+    // เปิดให้ดูเฉพาะเดือนที่เจ้าของบันทึก "จ่ายแล้ว" และถึงวันสุดท้ายของเดือนนั้นแล้ว
+    Object.keys(p._slips || {}).forEach(mo => { const s = (p._slips[mo] || {})[user.id]; if (s && s.paid && today >= lastDay(mo)) { const c = JSON.parse(JSON.stringify(s)); delete c.expId; slips[mo] = { [user.id]: c }; } });
+    const pay = {}; if (p[user.id]) pay[user.id] = p[user.id];
+    pay._slips = slips; if (p._sso) pay._sso = p._sso; if (p._payer) pay._payer = p._payer;
+    return { payroll: pay };
   },
 
   sync(b) {

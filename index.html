@@ -385,6 +385,7 @@ const NAV=[
  {k:'sales',t:'ยอดขาย',i:'sales',own:1,g:'ตัวเลขร้าน'},
  {k:'pnl',t:'กำไร-ขาดทุน',i:'pnl',own:2},
  {k:'leave',t:'ลา / OT',i:'leave',g:'พนักงาน'},
+ {k:'mypay',t:'สลิปเงินเดือนของฉัน',i:'wallet',me:1},
  {k:'payroll',t:'เงินเดือน',i:'wallet',own:2},
  {k:'otcalc',t:'คำนวณ OT',i:'time',own:2},
  {k:'shifts',t:'ตารางกะ',i:'cal',sh:1},
@@ -466,7 +467,7 @@ function startApp(){
   const h=location.hash.slice(1);
   go(allowed(h)?h:(isOwner()?'dashboard':'time'));
 }
-const navOK=n=>!n.own||(n.own===2?isBoss():isOwner());
+const navOK=n=>n.me?!!ME&&ME.role!=='owner':!n.own||(n.own===2?isBoss():isOwner());
 function allowed(k){const n=NAV.find(x=>x.k===k);return n&&navOK(n)}
 function go(k){if(!allowed(k))k=isOwner()?'dashboard':'time';route=k;if(location.hash.slice(1)!==k)location.hash=k;render()}
 window.addEventListener('hashchange',()=>{if(ME){const k=location.hash.slice(1);if(k!==route)go(k)}});
@@ -895,6 +896,37 @@ footer{margin-top:12px;padding-top:6px;border-top:1px solid #E6E1DB;font-size:10
 .bar{position:sticky;top:0;background:#fff;padding:10px;border-bottom:1px solid #ddd;text-align:center;margin-bottom:16px;z-index:2}.bar button{font:inherit;padding:8px 22px;border-radius:999px;border:0;background:#C6644A;color:#fff;cursor:pointer}
 @media screen{body{background:#efebe6;padding:0 0 24px}.doc{padding:14mm;margin-bottom:16px;box-shadow:0 2px 12px rgba(0,0,0,.08)}}
 @media print{.bar{display:none}}`;
+/* ---------- สลิปเงินเดือนของฉัน (พนักงาน/แอดมิน) ---------- */
+let MYPAY=null,MYPAY_AT=0;
+const moLast=mo=>{const [y,m]=mo.split('-').map(Number);return mo+'-'+pad(new Date(y,m,0).getDate())};
+const myReleased=mo=>{const s=((PR()._slips||{})[mo]||{})[ME.id];return !!(s&&s.paid&&today()>=moLast(mo))};
+async function loadMyPay(force){if(!LIVE){const P=S.payroll||{},o={...P,_slips:{}};Object.keys(P._slips||{}).forEach(mo=>{const s=(P._slips[mo]||{})[ME.id];if(s&&s.paid&&today()>=moLast(mo))o._slips[mo]={[ME.id]:s}});MYPAY=o;return}if(MYPAY&&!force&&Date.now()-MYPAY_AT<60000)return;
+  try{const r=await api('myPay',{});MYPAY=r.payroll||{};MYPAY_AT=Date.now()}catch(e){MYPAY=MYPAY||{};toast('โหลดข้อมูลเงินเดือนไม่ได้ — ลองใหม่')}}
+function withMyPay(fn){const o=S.payroll;S.payroll=MYPAY||{};try{return fn()}finally{S.payroll=o}}
+VIEWS.mypay=()=>{if(!MYPAY){loadMyPay().then(()=>{if(route==='mypay')rerender()});return head('สลิปเงินเดือนของฉัน','กำลังโหลด…')+'<div class="card"><div class="empty">กำลังโหลด…</div></div>'}
+  return withMyPay(()=>{const me=ME.id,p=PR()[me];const mo=ui.myMo||'',cur=today().slice(0,7);
+    if(!p)return head('สลิปเงินเดือนของฉัน','')+'<div class="card"><div class="empty">ยังไม่ได้ตั้งค่าเงินเดือน — แจ้งเจ้าของร้าน</div></div>';
+    const months=Object.keys(PR()._slips||{}).filter(myReleased).sort().reverse();
+    if(!months.length)return head('สลิปเงินเดือนของฉัน','ดูได้เฉพาะของตัวเอง')+`<div class="card"><div class="empty">ยังไม่มีสลิปเงินเดือน<br><span style="font-size:13px">สลิปของแต่ละเดือนจะเปิดให้ดูในวันสุดท้ายของเดือน หลังเจ้าของร้านสรุปและจ่ายเงินเดือนแล้ว</span></div></div>`;
+    if(!months.includes(mo))return (ui.myMo=months[0],VIEWS.mypay());
+    const c=payCalc(mo,me),sl=slipOf(mo,me),paid=true;
+    const ots=S.ot.filter(o=>o.uid===me&&o.date.startsWith(mo)).sort((a,b)=>a.date.localeCompare(b.date));
+    const ST={approved:['good','อนุมัติ'],pending:['warn','รออนุมัติ'],rejected:['neu','ไม่อนุมัติ']};
+    const L=(t,v,neg)=>`<div class="list-item" style="padding:6px 0"><div class="sp">${t}</div><span class="en"${neg?' style="color:var(--bad)"':''}>${neg?'−':''}฿${money(v)}</span></div>`;
+    return head('สลิปเงินเดือนของฉัน','ดูได้เฉพาะของตัวเอง',`<select style="width:auto" onchange="ui.myMo=this.value;rerender()">${months.map(m=>`<option value="${m}" ${m===mo?'selected':''}>${thMonth(m)}</option>`).join('')}</select><button class="btn" onclick="loadMyPay(true).then(rerender)">↻</button>`)+`
+    <div class="grid g21"><div class="card"><h3>${thMonth(mo)}<span class="r">${paid?`<span class="pill good">✓ จ่ายแล้ว${sl.paidAt?' '+thDate(sl.paidAt):''}</span>`:mo===cur?'<span class="pill warn">ประมาณการ — ยังไม่สรุป</span>':'<span class="pill neu">ยังไม่จ่าย</span>'}</span></h3>
+     ${c?`${L(p.type==='monthly'?'เงินเดือน'+(c.proDays?` (${c.proDays} วัน)`:''):'ค่าแรง '+num(c.hrs||c.days)+(p.type==='daily'?' วัน':' ชม.'),c.base)}
+      ${c.otPay?L(`OT ${num(c.otH)} ชม. × ฿${num(c.otRate,2)}`,c.otPay):''}${c.bonus?L('โบนัส',c.bonus):''}${c.allow?L('เบี้ยเลี้ยง / ค่าอื่นๆ',c.allow):''}
+      ${c.unpaid?L('หักขาด / ลาไม่รับค่าจ้าง',c.unpaid,1):''}${c.ssoAmt?L('ประกันสังคม',c.ssoAmt,1):''}${c.adv?L('หักเบิกล่วงหน้า',c.adv,1):''}${c.other?L('หักอื่นๆ',c.other,1):''}
+      <div class="list-item" style="padding:10px 0;border-top:1.5px solid var(--line)"><div class="sp"><b>รับสุทธิ</b></div><b class="en" style="font-size:24px">฿${money(c.net)}</b></div>
+      ${paid&&sl.paidAmt&&+sl.paidAmt!==+c.net?`<div class="hint">โอนจริง ฿${money(sl.paidAmt)}</div>`:''}
+      ${paid?`<button class="btn p" style="margin-top:10px" onclick="mySlipPrint('${mo}')">🖨 ดู / พิมพ์สลิปเงินเดือน</button>`:`<div class="hint" style="margin-top:8px">${mo===cur?'ยอดนี้คำนวณจากเวลาทำงานและ OT ที่อนุมัติถึงวันนี้ — อาจเปลี่ยนได้จนกว่าเจ้าของจะสรุปจ่าย':'เดือนนี้ยังไม่ได้บันทึกการจ่าย'}</div>`}`
+     :'<div class="empty">ไม่มีข้อมูลเดือนนี้</div>'}</div>
+     <div class="card"><h3>รายละเอียด OT<span class="r">${c?num(c.otH)+' ชม. อนุมัติ':''}</span></h3>
+      ${ots.length?ots.map(o=>`<div class="list-item" style="padding:7px 0"><div class="sp"><div class="t">${thDay(o.date)} · ${num(o.hours)} ชม.</div><div class="s">${esc(o.reason||'')}</div></div><span class="pill ${(ST[o.status]||ST.pending)[0]}">${(ST[o.status]||ST.pending)[1]}</span>${o.status==='approved'&&c?`<span class="en" style="margin-left:6px">฿${money(o.hours*c.otRate)}</span>`:''}</div>`).join('')
+       :'<div class="empty">ไม่มี OT เดือนนี้</div>'}
+      <div class="hint" style="margin-top:8px">นับเฉพาะ OT ที่เจ้าของอนุมัติแล้ว · ปัดลงทีละ 30 นาที · <a href="#leave" style="color:var(--terra)">ขอ OT →</a></div></div></div>`})}
+function mySlipPrint(mo){withMyPay(()=>{const k=ui.payMo;ui.payMo=mo;try{payPrint([ME.id],'slip')}finally{ui.payMo=k}})}
 function payPrint(uids,fmt){const mo=ui.payMo,docs=uids.map(id=>payDoc(mo,id,fmt)).filter(Boolean);if(!docs.length)return;
   const html=`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>${fmt==='full'?'ใบจ่ายค่าจ้าง':'สลิปเงินเดือน'} ${mo}</title>
   <link href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400&family=Anuphan:wght@300;400;500;600&display=swap" rel="stylesheet"><style>${PAY_CSS}</style></head>
